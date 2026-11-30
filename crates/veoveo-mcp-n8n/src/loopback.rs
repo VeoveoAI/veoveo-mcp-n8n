@@ -18,7 +18,7 @@ use veoveo_task::{
 };
 
 use crate::{
-    bridge::{Bridge, BridgeCall, BridgeRefusal, BridgeTools},
+    bridge::{Bridge, BridgeAnswer, BridgeCall, BridgeRead, BridgeRefusal, BridgeTools},
     contract::ExecutionId,
     runs::RunOutcome,
 };
@@ -45,8 +45,8 @@ struct Loopback {
     bridge: Arc<Bridge>,
 }
 
-/// The loopback routes: `/n8n/operations/{operation_id}/{token}`, `/n8n/bridge/calls` and
-/// `/n8n/bridge/tools`.
+/// The loopback routes: `/n8n/operations/{operation_id}/{token}`, `/n8n/bridge/calls`,
+/// `/n8n/bridge/reads` and `/n8n/bridge/tools`.
 pub fn router(runtime: TaskRuntime, bridge: Bridge) -> Router {
     let mount = format!("/{}", crate::server().as_str());
     Router::new()
@@ -55,6 +55,7 @@ pub fn router(runtime: TaskRuntime, bridge: Bridge) -> Router {
             post(result),
         )
         .route(&format!("{mount}/bridge/calls"), post(bridged))
+        .route(&format!("{mount}/bridge/reads"), post(read_bridged))
         .route(&format!("{mount}/bridge/tools"), get(listed))
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .with_state(Loopback {
@@ -141,10 +142,10 @@ async fn result(
     }
 }
 
-/// The bridge table's tools, for the Veoveo Tool node's list. The table is the server's
-/// own declaration, so any caller on loopback may read it.
+/// The servers and permissions the bridge may call, for the Veoveo Tool node. They are
+/// the server's own declaration, so any caller on loopback may read them.
 async fn listed() -> Json<BridgeTools> {
-    Json(BridgeTools::table())
+    Json(BridgeTools::runner())
 }
 
 /// A call of the Veoveo Tool node through the bridge.
@@ -157,7 +158,28 @@ async fn bridged(State(loopback): State<Loopback>, body: axum::body::Bytes) -> R
             .into_response();
     };
     let tool = call.tool.clone();
-    match loopback.bridge.call(call).await {
+    answered(&tool, loopback.bridge.call(call).await)
+}
+
+/// A read of the Veoveo Tool node through the bridge.
+async fn read_bridged(State(loopback): State<Loopback>, body: axum::body::Bytes) -> Response {
+    let Ok(read) = serde_json::from_slice::<BridgeRead>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "expected {runToken, uri}"})),
+        )
+            .into_response();
+    };
+    let uri = read.uri.clone();
+    answered(&uri, loopback.bridge.read(read).await)
+}
+
+/// The node's answer to a bridged call or read of `tool`, a tool's name or an address.
+fn answered(
+    tool: &str,
+    outcome: Result<Result<BridgeAnswer, BridgeRefusal>, anyhow::Error>,
+) -> Response {
+    match outcome {
         Ok(Ok(answer)) => {
             tracing::info!(
                 class = "n8n.bridge_call", %tool, admitted = true, is_error = answer.is_error,

@@ -257,7 +257,7 @@ template.
 | `N8N_BLOCK_ENV_ACCESS_IN_NODE`, `N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES`, `N8N_RESTRICT_FILE_ACCESS_TO` | `true`, `true`, `/sandbox/n8n-files` | Workflows read no environment and no file outside one folder |
 | `NODES_INCLUDE`, `NODES_EXCLUDE` | The node types the runner loads, as [the instance](#the-instance) decides, with the Veoveo nodes; and n8n's command, SSH, Git, local-file and MCP nodes, among them the Microsoft Agent 365 trigger, whose agent calls Microsoft's MCP servers. When the team loads every node type n8n ships, `NODES_INCLUDE` is unset | n8n loads the team's node types and the Veoveo nodes, and never the excluded ones, which neither file can admit. No node n8n ships runs commands, reaches past the policy's rules or speaks MCP. n8n's `mcp-registry` module, which stays on, makes a node type `@n8n/mcp-registry.{server}` on the MCP registry client node for each server of n8n's registry once it has fetched the registry from `api.n8n.io`; it takes that base node from the langchain package directly, and `NODES_EXCLUDE` names no type it makes, so those node types are not excluded |
 | `N8N_CUSTOM_EXTENSIONS` | The checkout's `nodes/n8n-nodes-veoveo` | The Veoveo nodes, which n8n always loads |
-| `VEOVEO_BRIDGE_URL` | The loopback bridge, `http://127.0.0.1:8812/n8n/bridge/calls` | The Veoveo Tool node lists the bridge table's tools for its [tool list](#calls-into-veoveo); each run still names the bridge and its token |
+| `VEOVEO_BRIDGE_URL` | The loopback bridge, `http://127.0.0.1:8812/n8n/bridge/calls` | The Veoveo Tool node loads its [tool list](#calls-into-veoveo) from the bridge; each run still names the bridge and its token |
 | `N8N_MCP_MANAGED_BY_ENV`, `N8N_MCP_ACCESS_ENABLED` | `true`, `false` | n8n's own MCP server stays off |
 | `N8N_COMMUNITY_PACKAGES_ENABLED`, `N8N_DIAGNOSTICS_ENABLED`, `N8N_VERSION_NOTIFICATIONS_ENABLED`, `N8N_TEMPLATES_ENABLED` | `false` | n8n installs and fetches nothing on its own |
 
@@ -343,25 +343,55 @@ place of a placeholder therefore never leaves the sandbox. Workflow files and
 
 ### Calls Into Veoveo
 
-The Veoveo Tool node posts a tool name, its arguments and its run's token to the bridge
-on the server's loopback listener, `/n8n/bridge/calls`. The bridge admits a call only for
-a tool in its typed bridge table and only with the token of a run whose Task has not
-ended. Each entry names the provider's tool by its Hub name, such as
-`time__resolve_time`, and the provider permission it is called with, which the server
-declares in its `uses`; the arguments are n8n's JSON, which the provider checks against
-its own schema. An entry names the tool rather than taking the provider's `ToolCall`
-because the providers' contract features pin other SDK revisions than this server's. The
-bridge calls through `ServerCalls::for_task` for that run's Task: the Hub exchanges the
-Task for a token that acts for the run's caller and carries the permissions the server
-declared and the caller holds at that moment. A tool outside the table and a token of no
-running run are refused with 403; a refusal of the Hub or the provider is the tool's
-error result. An execution that a webhook or n8n's own schedule started belongs to no
-run and calls into no server.
+The Veoveo Tool node posts a tool name, its arguments, how long to wait and its run's
+token to the bridge on the server's loopback listener, `/n8n/bridge/calls`, or a resource
+address and the token to `/n8n/bridge/reads`. The bridge admits a call or read only for a
+server whose permissions n8n declares in its `uses`, and only with the token of a run
+whose Task has not ended. A tool is named by its Hub name, such as `time__resolve_time`,
+and a resource by its address, whose scheme is its server's slug; the arguments are n8n's
+JSON, which the provider checks against its own schema. The bridge names tools and
+addresses rather than taking the providers' `ToolCall` and `ResourceRead` types because
+the providers' contract features pin other SDK revisions than this server's. It calls
+through `ServerCalls::for_task` for that run's Task: the Hub exchanges the Task for a
+token that acts for the run's caller and carries the permissions the server declared and
+the caller holds at that moment, so the Hub, not the bridge, decides each tool and
+resource. A tool of a server n8n declares no uses for, and a token of no running run, are
+refused with 403; a refusal of the Hub or the provider is the call's error result. An
+execution that a webhook or n8n's own schedule started belongs to no run and calls into
+no server.
+
+The uses are every permission a workflow can sensibly use, and none that carries the
+`destructive`, `sensitive` or `administer` risk, because a run's token travels in the
+execution's data, which the team's workflow authors can read:
+
+| Server | Permissions |
+|---|---|
+| Artifact | `artifact.artifacts.read`, `artifact.artifacts.write`, `artifact.grants.write`, `artifact.releases.write` |
+| Embedding | `embedding.embeddings.create`, `embedding.models.read` |
+| Media | `media.generations.run`, which carries `billed`, so only a run of a person whose role allows billed tools runs a model; `media.models.read` |
+| Repo | `repo.files.read` |
+| Simulation | `sim.runs.read`, `sim.runs.run` |
+| Thumb | `thumb.thumbnails.read` |
+| Time | `time.authorities.read`, `time.events.write`, `time.schedules.expand`, `time.timelines.validate` |
+| USD | `usd.stages.read`, `usd.stages.render` |
+
+Console administers the Hub, which refuses a server's calls for its caller there; Earth
+opens views for people and bills the installation for each. Each exchange asks for every
+use in the provider's namespace, so a permission a provider no longer declares makes every
+call to it fail; the deployed probes call each provider.
+
+A call waits for its tool, and for the tool's Task when it runs as one, as long as the
+node's Wait asks: 120 seconds unless it says otherwise, and at most the 24 hours a run
+lasts. A Task the wait gives up on keeps running: it is the run's caller's, among their
+Tasks, and it acts for them while it runs, because the Hub lets a Task another server's
+call created act for the same caller; the call's error says so. A read waits at most 120
+seconds and answers the resource's contents.
 
 The node's Tool is a list n8n loads from `GET /n8n/bridge/tools` on the bridge that
 `VEOVEO_BRIDGE_URL` names in n8n's environment, with `VEOVEO_BRIDGE_TOKEN` as the bearer
-where it is set: on a runner the bridge table's tools, which the server lists to any
-caller on loopback, and in a person's Computer the tools the Hub lists to the owner. The
+where it is set: on a runner no tool, since a Task's calls cannot list the person's tools,
+with the servers and permissions it may call, which the server lists to any caller on
+loopback; in a person's Computer the tools the Hub lists to the owner. The
 list holds each tool's Hub name, the value the node stores, so a workflow file keeps its
 form; a stored name the list does not hold stays, and a name can be typed in n8n's
 expression mode. A runner serves no editor, so only n8n's own API shows its list there.
@@ -569,8 +599,10 @@ credential rule names it.
   `/n8n/bridge/calls`, and a token of this start in n8n's environment when no run names
   them, and posts the runner's request shape. The program admits the token, a tool's
   Hub name `{server}__{tool}`, and calls it through the Hub as the owner with the
-  Computer's own credential, so the Hub decides each call as it decides the owner's.
-  `GET /n8n/bridge/tools`, with the token as its bearer, lists the tools the Hub lists
+  Computer's own credential, so the Hub decides each call as it decides the owner's. It
+  waits as the node's Wait asks, as a runner does, and `/n8n/bridge/reads` reads a
+  resource by its address as the owner. `GET /n8n/bridge/tools`, with the token as its
+  bearer, lists the tools the Hub lists
   to the owner, each with its Hub name and description, for the node's
   [tool list](#calls-into-veoveo).
 - **The Assistant.** n8n's Assistant (Instance AI) is configured from n8n's environment
@@ -736,7 +768,7 @@ them new sandboxes.
 | `tests/team.rs` | The team template and the tests' team read as `n8n/admitted.toml`, which admits all, admits them, and load every node type n8n ships since they name none; the tests' team's credential types are admitted without being named; a team without its optional files uses what the repository admits, and a listed repository's list; under a listed repository, a team node type or credential type not admitted stops the start with a message naming it; the template's rules name n8n's program by its image path |
 | `tests/workflows.rs` | Against a real n8n on a migrated database: n8n migrates as the server's login, which may not create in the database, and its tables are prefixed and belong to the group role; n8n reports its version; the key is minted and kept, a credential imported; applying the template's webhook example creates and publishes, keeps, updates, replaces a version saved in n8n and archives by file name, records digests and versions, and its production webhook answers; a stale key in n8n's settings file over a fresh schema starts n8n with the database's key; a restart reads n8n's key from the database and reuses the API key; a new sandbox's empty disk starts with the key the database keeps, a new owner password and a newly minted API key; n8n's tables with no key refuse the start; the template's and the tests' team's workflows apply with the Veoveo nodes and, the team naming no node types, every node type n8n ships: its HTTP Request calls with the bearer credential the team imports, whose type the repository admits without naming it, and sends its placeholder, and `hello-run` runs as a Task to its Veoveo Result's output, its execution recorded as the Task caller's |
 | `tests/runs.rs` | Through the SDK's in-process mesh and a fake n8n: a run completes from its Veoveo Result, its execution recorded as its Task caller's, fails and is stopped from n8n's execution through the status check, is cancelled by its caller, which stops the execution, and a restarted worker keeps waiting on the recorded execution; a run's job names its n8n instance, so a new n8n's execution numbers never meet an earlier one's |
-| `tests/bridge.rs` | The bridge lists its table's tools to any caller on loopback; it calls only table tools and only with a running run's token, for the run's caller through the mesh's exchange of the run's Task; a caller without the provider's permission gets the Hub's refusal |
+| `tests/bridge.rs` | The bridge lists the servers and permissions it may call to any caller on loopback; it calls tools and reads resources only of those servers and only with a running run's token, for the run's caller through the mesh's exchange of the run's Task, waiting as long as the call asks; a caller without the provider's permission gets the Hub's refusal |
 | `tests/containment.rs` | n8n listens on loopback only, reads no environment or outside file, loads no excluded node, and a credential-bound endpoint refuses a value that is not its placeholder |
 | `tests/mcp.rs` | Through the SDK's test Hub against a fake n8n: discovery lists the overview App, `run` linked to it for the model and the App and no editor; the host's shared admission resolves the App's `{link}__run` to that link's `run` and nothing else; permission refusals and the refusal of another tenant; the workflows and status resources, with the linked repository, the writer flag and the Computer's edit URL from the forwarded grant; the data rule for a run's caller, a writer and a reader, on reads, stops and retries; the hooks reach only n8n's webhooks without the server's headers, and nothing serves n8n's editor |
 | `tests/database_conformance.rs`, `tests/sql_confinement.rs` | The template's checks over the server's own tables |

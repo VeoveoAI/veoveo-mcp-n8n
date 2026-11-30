@@ -1,20 +1,23 @@
-//! Calls from n8n's Veoveo Tool node into other servers. The bridge admits a call only for
-//! a tool in its typed table and only with the token of a running run, and calls through
-//! `ServerCalls::for_task` for that run's Task: the Hub exchanges the Task for a token
-//! that acts for the run's caller with the permissions the server declared in its `uses`
-//! and the caller holds at that moment.
-use std::time::Duration;
+//! Calls and reads from n8n's Veoveo Tool node into other servers. The bridge admits a
+//! call or read only of a server whose permissions the server declares in its `uses`, and
+//! only with the token of a running run, and makes it through `ServerCalls::for_task` for
+//! that run's Task: the Hub exchanges the Task for a token that acts for the run's caller
+//! with the permissions the server declared and the caller holds at that moment, and
+//! decides each tool and resource.
+use std::{collections::BTreeSet, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use veoveo_hub_sdk::{hosting::ServerCalls, hub::HubToolName};
+use veoveo_hub_sdk::{client::HubClient, hosting::ServerCalls, hub::HubToolName};
 use veoveo_task::TaskRuntime;
-use veoveo_types::{PermissionName, TaskId};
+use veoveo_types::{PermissionName, ResourceUri, ServerSlug, TaskId};
 
-use crate::store::RunStore;
+use crate::{runs::RUN_TIMEOUT, store::RunStore};
 
-/// The most a bridged call may take; a longer one belongs in a Task of the provider.
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long a call waits for its tool unless the node asks otherwise.
+pub const DEFAULT_WAIT: Duration = Duration::from_secs(120);
+/// How long a read waits for its resource.
+const READ_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// The variable of n8n's environment that names the bridge, `{base}/n8n/bridge/calls`;
 /// the bridge lists its tools at `{base}/n8n/bridge/tools`.
@@ -23,35 +26,50 @@ pub const BRIDGE_URL: &str = "VEOVEO_BRIDGE_URL";
 /// bridge; a runner sets none, since each run carries its own.
 pub const BRIDGE_TOKEN: &str = "VEOVEO_BRIDGE_TOKEN";
 
-/// The tools n8n may call, each with the provider permission it is called with, which the
-/// server declares in its `uses`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum BridgeTool {
-    /// Time's `resolve_time`, which reads the installation's time authority.
-    TimeResolveTime,
+/// The provider permissions n8n's workflows call other servers with, which the server
+/// declares in its `uses`: every permission a workflow can sensibly use, and none that
+/// carries the `destructive`, `sensitive` or `administer` risk, since a run's token travels
+/// in execution data its team's workflow authors can read.
+pub const USES: [&str; 18] = [
+    "artifact.artifacts.read",
+    "artifact.artifacts.write",
+    "artifact.grants.write",
+    "artifact.releases.write",
+    "embedding.embeddings.create",
+    "embedding.models.read",
+    "media.generations.run",
+    "media.models.read",
+    "repo.files.read",
+    "sim.runs.read",
+    "sim.runs.run",
+    "thumb.thumbnails.read",
+    "time.authorities.read",
+    "time.events.write",
+    "time.schedules.expand",
+    "time.timelines.validate",
+    "usd.stages.read",
+    "usd.stages.render",
+];
+
+/// The permissions of [`USES`].
+pub fn uses() -> impl Iterator<Item = PermissionName> {
+    USES.into_iter()
+        .map(|name| PermissionName::parse(name).expect("a declared use"))
 }
 
-impl BridgeTool {
-    pub const ALL: [Self; 1] = [Self::TimeResolveTime];
+/// The servers a workflow may call and read: those whose permissions n8n uses.
+pub fn servers() -> BTreeSet<ServerSlug> {
+    uses()
+        .map(|permission| ServerSlug::parse(permission.namespace()).expect("a use's server"))
+        .collect()
+}
 
-    /// The tool's name through the Hub, `{server}__{tool}`.
-    pub fn hub_name(self) -> &'static str {
-        match self {
-            Self::TimeResolveTime => "time__resolve_time",
-        }
-    }
-
-    /// The provider permission the call carries.
-    pub fn permission(self) -> PermissionName {
-        let name = match self {
-            Self::TimeResolveTime => "time.authorities.read",
-        };
-        PermissionName::parse(name).expect("a bridge table permission")
-    }
-
-    pub fn parse(name: &str) -> Option<Self> {
-        Self::ALL.into_iter().find(|tool| tool.hub_name() == name)
-    }
+/// How long a call waits: `seconds`, or [`DEFAULT_WAIT`], at least a second and at most
+/// the 24 hours a run lasts.
+pub fn wait(seconds: Option<u64>) -> Duration {
+    seconds
+        .map_or(DEFAULT_WAIT, Duration::from_secs)
+        .clamp(Duration::from_secs(1), RUN_TIMEOUT)
 }
 
 /// What the Veoveo Tool node posts.
@@ -62,6 +80,17 @@ pub struct BridgeCall {
     pub tool: String,
     #[serde(default)]
     pub arguments: Map<String, Value>,
+    /// How long to wait for the tool, and for its Task when it runs as one.
+    #[serde(default)]
+    pub wait_seconds: Option<u64>,
+}
+
+/// What the Veoveo Tool node posts to read a resource.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BridgeRead {
+    pub run_token: String,
+    pub uri: String,
 }
 
 /// What the Veoveo Tool node receives: the tool's structured result, or its error.
@@ -72,10 +101,15 @@ pub struct BridgeAnswer {
     pub result: Value,
 }
 
-/// The tools a bridge offers the Veoveo Tool node's list, `GET /n8n/bridge/tools`.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// The tools a bridge offers the Veoveo Tool node's list, `GET /n8n/bridge/tools`, and on
+/// a runner, which cannot list a person's tools, the servers and permissions it may call.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct BridgeTools {
     pub tools: Vec<ListedTool>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub servers: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub permissions: Vec<String>,
 }
 
 /// One tool of the list: its Hub name, which the node stores, and what it does.
@@ -87,16 +121,15 @@ pub struct ListedTool {
 }
 
 impl BridgeTools {
-    /// The bridge table's tools, which a runner's bridge offers.
-    pub fn table() -> Self {
+    /// What a runner's bridge lists: the servers and permissions it may call.
+    pub fn runner() -> Self {
         Self {
-            tools: BridgeTool::ALL
+            tools: Vec::new(),
+            servers: servers()
                 .into_iter()
-                .map(|tool| ListedTool {
-                    name: tool.hub_name().to_owned(),
-                    description: None,
-                })
+                .map(|server| server.to_string())
                 .collect(),
+            permissions: USES.into_iter().map(str::to_owned).collect(),
         }
     }
 }
@@ -104,8 +137,10 @@ impl BridgeTools {
 /// Why the bridge refused a call before it reached the Hub.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum BridgeRefusal {
-    #[error("{0} is not a tool n8n may call")]
+    #[error("{0} is not a tool of a server n8n may call")]
     UnknownTool(String),
+    #[error("{0} is not a resource of a server n8n may read")]
+    UnknownResource(String),
     #[error("the token is not a running run's")]
     NotARun,
     #[error("the run's Task has ended")]
@@ -144,25 +179,19 @@ impl Bridge {
         &self,
         call: BridgeCall,
     ) -> Result<Result<BridgeAnswer, BridgeRefusal>, anyhow::Error> {
-        let Some(tool) = BridgeTool::parse(&call.tool) else {
+        let Some(name) = HubToolName::parse(&call.tool).ok().filter(|name| {
+            name.parts()
+                .is_ok_and(|(server, _)| servers().contains(&server))
+        }) else {
             return Ok(Err(BridgeRefusal::UnknownTool(call.tool)));
         };
-        let Some(run) = self.runs.by_token(self.tenant, &call.run_token).await? else {
-            return Ok(Err(BridgeRefusal::NotARun));
+        let client = match self.run_client(&call.run_token).await? {
+            Ok(client) => client,
+            Err(refusal) => return Ok(Err(refusal)),
         };
-        let task_id = TaskId::from_uuid(run.task_id);
-        let snapshot = match self.runtime.get(task_id).await? {
-            Some(snapshot) if !snapshot.is_terminal() => snapshot,
-            _ => return Ok(Err(BridgeRefusal::RunEnded)),
-        };
-        let Some(calls) = &self.calls else {
-            return Ok(Err(BridgeRefusal::NoCalls));
-        };
-        let client = calls.for_task(&snapshot)?;
-        let name = HubToolName::parse(tool.hub_name())?;
         let answer = match client
             .call_tool(name, call.arguments)
-            .timeout(CALL_TIMEOUT)
+            .timeout(wait(call.wait_seconds))
             .await
         {
             Ok(result) => BridgeAnswer {
@@ -179,6 +208,62 @@ impl Bridge {
         };
         Ok(Ok(answer))
     }
+
+    /// Admit `read` and read the resource for its run's caller.
+    pub async fn read(
+        &self,
+        read: BridgeRead,
+    ) -> Result<Result<BridgeAnswer, BridgeRefusal>, anyhow::Error> {
+        let Some((server, uri)) = provider_of(&read.uri) else {
+            return Ok(Err(BridgeRefusal::UnknownResource(read.uri)));
+        };
+        let client = match self.run_client(&read.run_token).await? {
+            Ok(client) => client,
+            Err(refusal) => return Ok(Err(refusal)),
+        };
+        let read = tokio::time::timeout(READ_TIMEOUT, client.read_resource_from(&server, &uri))
+            .await
+            .unwrap_or(Err(veoveo_hub_sdk::client::CallError::Timeout(
+                READ_TIMEOUT,
+            )));
+        Ok(Ok(match read {
+            Ok(result) => BridgeAnswer {
+                is_error: false,
+                result: json!({"contents": result.contents}),
+            },
+            Err(error) => BridgeAnswer {
+                is_error: true,
+                result: json!({"error": error.to_string()}),
+            },
+        }))
+    }
+
+    /// The calls of the running run whose token `run_token` is, for its caller.
+    async fn run_client(
+        &self,
+        run_token: &str,
+    ) -> Result<Result<HubClient, BridgeRefusal>, anyhow::Error> {
+        let Some(run) = self.runs.by_token(self.tenant, run_token).await? else {
+            return Ok(Err(BridgeRefusal::NotARun));
+        };
+        let task_id = TaskId::from_uuid(run.task_id);
+        let snapshot = match self.runtime.get(task_id).await? {
+            Some(snapshot) if !snapshot.is_terminal() => snapshot,
+            _ => return Ok(Err(BridgeRefusal::RunEnded)),
+        };
+        let Some(calls) = &self.calls else {
+            return Ok(Err(BridgeRefusal::NoCalls));
+        };
+        Ok(Ok(calls.for_task(&snapshot)?))
+    }
+}
+
+/// The server a resource address names by its scheme, when n8n may read it.
+pub fn provider_of(uri: &str) -> Option<(ServerSlug, ResourceUri)> {
+    let uri = ResourceUri::new(uri.to_owned()).ok()?;
+    let scheme = url::Url::parse(uri.as_str()).ok()?.scheme().to_owned();
+    let server = ServerSlug::parse(scheme).ok()?;
+    servers().contains(&server).then_some((server, uri))
 }
 
 #[cfg(test)]
@@ -186,22 +271,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_table_names_hub_tools_and_their_permissions() {
-        for tool in BridgeTool::ALL {
-            let name = HubToolName::parse(tool.hub_name()).unwrap();
-            let (server, _) = name.parts().unwrap();
-            assert!(tool.permission().is_owned_by(&server), "{tool:?}");
-            assert_eq!(BridgeTool::parse(tool.hub_name()), Some(tool));
-        }
-        assert_eq!(BridgeTool::parse("time__create_event"), None);
+    fn the_uses_name_the_servers_a_workflow_may_call_and_how_long_it_waits() {
+        assert_eq!(uses().count(), USES.len());
+        assert_eq!(
+            servers().iter().map(ServerSlug::as_str).collect::<Vec<_>>(),
+            [
+                "artifact",
+                "embedding",
+                "media",
+                "repo",
+                "sim",
+                "thumb",
+                "time",
+                "usd"
+            ]
+        );
+        assert!(
+            USES.windows(2).all(|pair| pair[0] < pair[1]),
+            "sorted, once each"
+        );
+        assert!(provider_of("artifact://artifacts/01").is_some());
+        assert!(provider_of("console://computers").is_none());
+        assert!(provider_of("not a uri").is_none());
+        assert_eq!(wait(None), DEFAULT_WAIT);
+        assert_eq!(wait(Some(0)), Duration::from_secs(1));
+        assert_eq!(wait(Some(600)), Duration::from_secs(600));
+        assert_eq!(wait(Some(u64::MAX)), RUN_TIMEOUT);
         let call: BridgeCall = serde_json::from_value(json!({
-            "runToken": "t", "tool": "time__resolve_time", "arguments": {"expression": "now"}
+            "runToken": "t", "tool": "media__run", "arguments": {"model": "m"},
+            "waitSeconds": 900
         }))
         .unwrap();
-        assert_eq!(call.arguments["expression"], "now");
-        assert_eq!(
-            serde_json::to_value(BridgeTools::table()).unwrap(),
-            json!({"tools": [{"name": "time__resolve_time"}]})
-        );
+        assert_eq!(call.arguments["model"], "m");
+        assert_eq!(call.wait_seconds, Some(900));
+        let listed = serde_json::to_value(BridgeTools::runner()).unwrap();
+        assert_eq!(listed["tools"], json!([]));
+        assert_eq!(listed["servers"][2], "media");
+        assert_eq!(listed["permissions"].as_array().unwrap().len(), USES.len());
     }
 }

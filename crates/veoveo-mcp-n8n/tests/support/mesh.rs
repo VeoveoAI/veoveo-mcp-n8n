@@ -22,7 +22,7 @@ use veoveo_hub_sdk::{
     docs::ServerDocs,
     durable_tasks::DurableTasks,
     hosting::{
-        DomainServer, Hosted, RoutePolicy, Routes, ServerCalls, hub_identity,
+        DomainServer, Hosted, RoutePolicy, Routes, ServerCalls, ToolError, hub_identity,
         testing::{self, RunningMesh, TestMesh},
     },
     registration::{Access, PermissionDefinition},
@@ -56,17 +56,33 @@ const DEADLINE: Duration = Duration::from_secs(45);
 #[vocabulary(scope)]
 pub enum TimeScope {}
 
+/// Time's permissions that n8n uses, as Time declares them: an exchange asks for every
+/// use in a provider's namespace, and the Hub refuses one no server declares.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Vocabulary)]
 pub enum TimePermission {
     #[vocabulary(rename = "time.authorities.read")]
     AuthoritiesRead,
+    #[vocabulary(rename = "time.events.write")]
+    EventsWrite,
+    #[vocabulary(rename = "time.schedules.expand")]
+    SchedulesExpand,
+    #[vocabulary(rename = "time.timelines.validate")]
+    TimelinesValidate,
 }
 impl PermissionDefinition for TimePermission {
     fn resource(self) -> &'static str {
-        "time.authority"
+        match self {
+            Self::AuthoritiesRead => "time.authority",
+            Self::EventsWrite => "time.event",
+            Self::SchedulesExpand => "time.schedule",
+            Self::TimelinesValidate => "time.timeline",
+        }
     }
     fn access(self) -> Access {
-        Access::Read
+        match self {
+            Self::EventsWrite => Access::Write,
+            _ => Access::Read,
+        }
     }
 }
 
@@ -82,6 +98,17 @@ impl ProviderContract for TimeProvider {
 pub struct ResolveTime {
     pub expression: Value,
 }
+
+/// Time's other tools that n8n's uses reach; the fake refuses each.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[veoveo_hub_sdk::tool(provider = TimeProvider, output = Resolved, name = "create_event")]
+pub struct CreateEvent {}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[veoveo_hub_sdk::tool(provider = TimeProvider, output = Resolved, name = "expand_schedule")]
+pub struct ExpandSchedule {}
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[veoveo_hub_sdk::tool(provider = TimeProvider, output = Resolved, name = "validate_timeline")]
+pub struct ValidateTimeline {}
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -119,6 +146,21 @@ static TIME_ROUTES: LazyLock<Routes<TimeDomain>> = LazyLock::new(|| {
                 acting_task: identity.acting_task.is_some(),
             })
         })
+        .tool::<CreateEvent, _, _>(
+            "Create an event",
+            RoutePolicy::permission(TimePermission::EventsWrite).unwrap(),
+            |_, _, _| async move { Err(ToolError::Rejected("the fake keeps no events".into())) },
+        )
+        .tool::<ExpandSchedule, _, _>(
+            "Expand a schedule",
+            RoutePolicy::permission(TimePermission::SchedulesExpand).unwrap(),
+            |_, _, _| async move { Err(ToolError::Rejected("the fake expands nothing".into())) },
+        )
+        .tool::<ValidateTimeline, _, _>(
+            "Validate a timeline",
+            RoutePolicy::permission(TimePermission::TimelinesValidate).unwrap(),
+            |_, _, _| async move { Err(ToolError::Rejected("the fake validates nothing".into())) },
+        )
         .build()
 });
 impl McpServerContract for TimeContract {

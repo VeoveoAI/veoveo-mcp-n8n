@@ -37,12 +37,23 @@ the run's result. Without one, the items of the last node that ran are.
 ## Calling Veoveo tools
 
 A **Veoveo Tool** node, `CUSTOM.veoveoTool`, calls a tool of another Veoveo server for the
-run's caller: `tool` is its name through the Hub, `{server}__{tool}` such as
-`time__resolve_time`, and `arguments` a JSON object the tool's own schema checks. Leave
-`run` at its default, the Veoveo Trigger's run. A runner admits only the tools in its
-bridge table, today `time__resolve_time`, and only during a run; in the person's own n8n
-the node calls any tool the Hub lists to them, as them. An execution a public webhook or a
-schedule started belongs to no run and calls no tool.
+run's caller, or reads one of its resources. With `operation` `call` (the default),
+`tool` is its name through the Hub, `{server}__{tool}` such as `time__resolve_time`,
+`arguments` a JSON object the tool's own schema checks, and `waitSeconds` how long to wait
+for it, 120 unless you need longer: a tool that runs as a Task, such as `media__run`,
+`usd__render_stage` or `sim__run`, is waited for until it ends, and one still running when
+the wait ends keeps running among the person's Tasks. With `operation` `read`, `uri` is
+the resource's address, such as `artifact://artifacts/{id}`, and the item is its JSON
+content. Leave `run` at its default, the Veoveo Trigger's run.
+
+A runner calls and reads, only during a run, the tools and resources of Artifact,
+Embedding, Media, Repo, Simulation, Thumb, Time and USD that the person may use; the Hub
+decides each one as it decides theirs. It never deletes an artifact, makes a share link or
+administers a server. `media__run` charges the person: it runs only for someone whose role
+allows billed tools, so check with them before a workflow runs models. To give a model an
+artifact, sign it with `artifact__create_download` in the step right before the run. In
+the person's own n8n the node calls any tool the Hub lists to them, as them. An execution
+a public webhook or a schedule started belongs to no run and calls no tool.
 
 ## Node types and credentials
 

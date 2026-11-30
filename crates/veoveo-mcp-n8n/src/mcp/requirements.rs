@@ -30,6 +30,6 @@ mod tests {
             .iter()
             .map(|use_| use_.as_str())
             .collect();
-        assert_eq!(uses, ["time.authorities.read"]);
+        assert_eq!(uses, crate::bridge::USES);
     }
 }

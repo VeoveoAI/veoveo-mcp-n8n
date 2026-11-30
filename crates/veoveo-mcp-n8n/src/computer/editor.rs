@@ -68,6 +68,10 @@ pub fn router(editor: Editor, bridge: ComputerBridge, assistant: Assistant) -> R
             post(bridge::call).with_state(bridge.clone()),
         )
         .route(
+            &format!("{own}/bridge/reads"),
+            post(bridge::read).with_state(bridge.clone()),
+        )
+        .route(
             &format!("{own}/bridge/tools"),
             get(bridge::tools).with_state(bridge),
         )

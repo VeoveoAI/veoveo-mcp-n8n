@@ -2,10 +2,10 @@
 //! with the runner's request shape. It admits a call with the token of this start, which
 //! only n8n's environment holds, and calls the tool through the Hub as the Computer's
 //! owner with the Computer's own credential: the Hub decides each call as it decides the
-//! owner's. Beside it, `/n8n/bridge/tools` lists the tools the Hub lists to the owner for
-//! the node's tool list, admitting the same token as its bearer.
-use std::time::Duration;
-
+//! owner's, waiting as long as the node asks, as a runner's bridge does; `/n8n/bridge/reads`
+//! reads a resource by its address as the owner. Beside them, `/n8n/bridge/tools` lists
+//! the tools the Hub lists to the owner for the node's tool list, admitting the same token
+//! as its bearer.
 use axum::{
     Json,
     extract::State,
@@ -15,12 +15,10 @@ use axum::{
 use secrecy::{ExposeSecret, SecretString};
 use serde_json::json;
 use veoveo_hub_sdk::{client::HubClient, hub::HubToolName};
+use veoveo_types::ResourceUri;
 
 use super::model::bears;
-use crate::bridge::{BridgeAnswer, BridgeCall, BridgeTools, ListedTool};
-
-/// The most a bridged call may take, as the runner's bridge allows.
-const CALL_TIMEOUT: Duration = Duration::from_secs(120);
+use crate::bridge::{BridgeAnswer, BridgeCall, BridgeRead, BridgeTools, ListedTool, wait};
 
 #[derive(Clone)]
 pub struct ComputerBridge {
@@ -68,7 +66,11 @@ pub async fn tools(State(bridge): State<ComputerBridge>, headers: HeaderMap) -> 
         })
         .collect();
     tools.sort_by(|a, b| a.name.cmp(&b.name));
-    Json(BridgeTools { tools }).into_response()
+    Json(BridgeTools {
+        tools,
+        ..BridgeTools::default()
+    })
+    .into_response()
 }
 
 /// A call of the Veoveo Tool node.
@@ -107,7 +109,7 @@ pub async fn call(State(bridge): State<ComputerBridge>, body: axum::body::Bytes)
     let answer = match bridge
         .hub
         .call_tool(name, call.arguments)
-        .timeout(CALL_TIMEOUT)
+        .timeout(wait(call.wait_seconds))
         .await
     {
         Ok(result) => BridgeAnswer {
@@ -128,6 +130,55 @@ pub async fn call(State(bridge): State<ComputerBridge>, body: axum::body::Bytes)
         admitted = true,
         is_error = answer.is_error,
         "a bridged call as the Computer's owner"
+    );
+    Json(answer).into_response()
+}
+
+/// A read of the Veoveo Tool node, as the Computer's owner.
+pub async fn read(State(bridge): State<ComputerBridge>, body: axum::body::Bytes) -> Response {
+    let Ok(read) = serde_json::from_slice::<BridgeRead>(&body) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"error": "expected {runToken, uri}"})),
+        )
+            .into_response();
+    };
+    if read.run_token.as_bytes() != bridge.token.expose_secret().as_bytes() {
+        tracing::warn!(
+            class = "n8n.bridge_call",
+            uri = read.uri,
+            admitted = false,
+            "refused a bridged read without the Computer's token"
+        );
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": "the token is not this Computer's n8n's"})),
+        )
+            .into_response();
+    }
+    let Ok(uri) = ResourceUri::new(read.uri.clone()) else {
+        return (
+            StatusCode::FORBIDDEN,
+            Json(json!({"error": format!("{} is not a resource's address", read.uri)})),
+        )
+            .into_response();
+    };
+    let answer = match bridge.hub.read_resource(&uri).await {
+        Ok(result) => BridgeAnswer {
+            is_error: false,
+            result: json!({"contents": result.contents}),
+        },
+        Err(error) => BridgeAnswer {
+            is_error: true,
+            result: json!({"error": error.to_string()}),
+        },
+    };
+    tracing::info!(
+        class = "n8n.bridge_call",
+        uri = read.uri,
+        admitted = true,
+        is_error = answer.is_error,
+        "a bridged read as the Computer's owner"
     );
     Json(answer).into_response()
 }

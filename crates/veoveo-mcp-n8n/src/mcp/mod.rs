@@ -19,7 +19,6 @@ use veoveo_hub_sdk::{
 };
 
 use crate::{
-    bridge::BridgeTool,
     contract::{ExecutionAccess, ExecutionId, N8nPermission},
     hooks,
     n8n::{N8nClient, N8nError},
@@ -147,8 +146,8 @@ static ROUTES: LazyLock<Routes<N8nMcp>> = LazyLock::new(|| {
         hooks::MAX_BODY_BYTES,
         hooks::REQUESTS_PER_MINUTE,
     );
-    for tool in BridgeTool::ALL {
-        routes = routes.uses(tool.permission());
+    for permission in crate::bridge::uses() {
+        routes = routes.uses(permission);
     }
     let routes = tools::register(routes);
     let routes = resources::register(routes);
