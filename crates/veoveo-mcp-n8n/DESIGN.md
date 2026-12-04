@@ -732,6 +732,15 @@ the server's statements binds the tenant and follows the template's
 [persistence](https://github.com/VeoveoAI/veoveo-template-mcp-rust/blob/main/crates/veoveo-template-mcp-rust/DESIGN.md#persistence)
 rules. n8n's tables are upstream's, created and changed only by n8n's migrations.
 
+The 3.x release keeps the native SQLite and PostgreSQL configuration. n8n runs
+its own common migrations on startup; the wrapper adds none. SQLite keeps its
+private writable temporary directory for table rebuilds. Native filesystem
+storage can rename `binaryData` to `storage` inside n8n's user folder on the first
+3.x start. A release preflight checks for conflicting directories or a mounted
+old storage directory before restart. The wrapper preserves n8n's migration
+marker in its settings object and does not force a storage-path override.
+
+
 ## Audit And Usage
 
 | Class | OCSF | Records |
@@ -749,11 +758,21 @@ that names its class, and no usage is recorded.
 
 | Path | Holds |
 |---|---|
-| `openshell/image/` | The template's Rust image, `rust:1.100.0-trixie` by digest, with Node.js and n8n copied from the VeoveoAI fork's image, built at its pinned revision on `node:26.13.1-trixie-slim` into the installation's registry and named by digest. Both are Debian trixie, so `node`, n8n's native modules and the installation's Lore command line link against one glibc |
+| `openshell/image/` | The template's Rust image, `rust:1.100.0-trixie` by digest, with Node.js and n8n copied from the VeoveoAI fork's image, built at its pinned revision with native Debian packaging and Node 26.13.1 into the installation's registry and named by digest. Both are Debian trixie, so `node`, n8n's native modules and the installation's Lore command line link against one glibc |
 | `openshell/run` | Builds the server, then `exec`s it with the team's workflows and instance under `/sandbox/link` and `n8n/admitted.toml`; the Veoveo nodes need no build |
 | `openshell/policy.yaml` | The rule `n8n_database`, which admits n8n's program, `/usr/local/bin/node`, to the PostgreSQL host and port of the installation's base rule. A team's integration hosts are in its own policy |
 
-The n8n fork owns the Debian build recipe at `docker/images/n8n/Dockerfile.veoveo`.
+The n8n fork uses upstream's native Debian app build at
+`docker/images/n8n/Dockerfile.debian`, with its exact image inputs in the fork's
+bake file. The selected DHI base installs the real Node executable at
+`/usr/bin/node` and its self-contained npm tree at `/usr/lib/nodejs/npm`.
+The wrapper and factory copy that regular executable to `/usr/local/bin/node`,
+the program path in their policies. The Computer layer copies the same executable
+bytes and npm tree into its existing `/usr/local` export paths. No npm install or
+alternate Node distribution changes those bytes. The image checks exercise the
+exported npm entrypoint and uid 10001 readability; the resulting Computer must
+also run its real `node` and `npm` commands.
+
 Its source revision and the resulting image digest are separate release inputs. The
 server, Computer and installation copy the same built image; updating the source
 alone does not update their deployed digest.

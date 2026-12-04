@@ -3,14 +3,10 @@
 # Node.js with n8n from the VeoveoAI fork, which the server runs as its child. Both are
 # Debian trixie (glibc), as the installation's Lore CLI that every start runs is.
 #
-# n8n comes from the fork's image in the installation's registry: commit 0dd3bc2e2a6a of
-# VeoveoAI/n8n (n8n 2.50.6, the schema check before CREATE SCHEMA,
-# N8N_SANDBOX_SERVICE_HOMES, a home for each sandbox, an MCP client that offers MCP
-# 2026-07-28 first, and the environment alone setting the Assistant's environment-managed
-# settings, and the Assistant loading MCP skills, asking before any it does not trust), built
-# on node:26.13.1-trixie-slim.
-# Only the factory's BuildKit reaches that registry.
-FROM registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:5a6c4bd23e12bcfd8b7b832a039e149153680de585ed4bc5f76857caae9ffd52 AS n8n
+# n8n 3.4.4 from VeoveoAI/n8n, commit 4132d3daa20fd7a5abf73d33058b793f56e8b45b.
+# The fork's VEOVEO_FORK.md records the integration contracts. Its native Debian
+# image uses Node 26.13.1. Only the factory's BuildKit reaches this registry.
+FROM registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:c5240d238f26c65de0b0dae668ac1c5e7db93863457d7529f8d780f0a212138d AS n8n
 
 FROM rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8
 USER root
@@ -19,11 +15,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates clang cmake git pkg-config tzdata librdkafka1 \
     && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log \
     && rustup component add clippy rustfmt
-# Node.js and n8n as the fork's image lays them out. Both images are Debian trixie, so
-# node and n8n's native modules link against the same glibc and libstdc++.
-COPY --from=n8n /usr/local/bin/node /usr/local/bin/node
+# Copy the regular DHI executable into the program path the policy names. Both
+# images are Debian trixie, so native modules use the same glibc and libstdc++.
+COPY --from=n8n /usr/bin/node /usr/local/bin/node
 COPY --from=n8n /usr/local/lib/node_modules/n8n /usr/local/lib/node_modules/n8n
-RUN ln -s /usr/local/lib/node_modules/n8n/bin/n8n /usr/local/bin/n8n \
+RUN test "$(node -p 'process.execPath')" = /usr/local/bin/node \
+    && ln -s /usr/local/lib/node_modules/n8n/bin/n8n /usr/local/bin/n8n \
     && node --version && n8n --version
 ENV NODE_ENV=production NODE_PATH=/usr/local/lib/node_modules
 # The persistent disk keeps fetched crates across restarts; cargo fetches pinned git

@@ -4,14 +4,11 @@
 # deployable image.
 
 ARG COMPONENT=veoveo-mcp-n8n
-# n8n from the VeoveoAI fork, commit 0dd3bc2e2a6a (n8n 2.50.6, the schema check before
-# CREATE SCHEMA, N8N_SANDBOX_SERVICE_HOMES, a home for each sandbox, an MCP client that
-# offers MCP 2026-07-28 first, and the environment alone setting the Assistant's
-# environment-managed settings, and the Assistant loading MCP skills, asking before any it
-# does not trust), built on node:26.13.1-trixie-slim, by digest. The default
-# names the installation's registry; a host that reaches it under another address passes
-# the same digest there.
-ARG N8N_IMAGE=registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:5a6c4bd23e12bcfd8b7b832a039e149153680de585ed4bc5f76857caae9ffd52
+# n8n 3.4.4 from VeoveoAI/n8n, commit 4132d3daa20fd7a5abf73d33058b793f56e8b45b.
+# The fork's VEOVEO_FORK.md records the integration contracts. Native Debian
+# packaging supplies Node 26.13.1. A host using a different registry address must
+# pass the same immutable image digest.
+ARG N8N_IMAGE=registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:c5240d238f26c65de0b0dae668ac1c5e7db93863457d7529f8d780f0a212138d
 
 FROM ${N8N_IMAGE} AS n8n
 
@@ -29,14 +26,15 @@ RUN apt-get update \
     && rustup component add clippy rustfmt
 ENV PATH=/usr/lib/postgresql/19/bin:${PATH}
 # Node.js and n8n as the fork's image lays them out, for the tests that run a real n8n.
-# Both images are Debian trixie; librdkafka1 is the one library of n8n's native modules
-# the Rust image lacks.
+# Both images are Debian trixie. Copy the regular native executable, not its
+# /usr/local symlink. librdkafka1 supplies native module runtime dependencies.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends librdkafka1 \
     && rm -rf /var/lib/apt/lists/* /var/log/apt /var/log/dpkg.log
-COPY --from=n8n /usr/local/bin/node /usr/local/bin/node
+COPY --from=n8n /usr/bin/node /usr/local/bin/node
 COPY --from=n8n /usr/local/lib/node_modules/n8n /usr/local/lib/node_modules/n8n
-RUN ln -s /usr/local/lib/node_modules/n8n/bin/n8n /usr/local/bin/n8n && n8n --version
+RUN test "$(node -p 'process.execPath')" = /usr/local/bin/node \
+    && ln -s /usr/local/lib/node_modules/n8n/bin/n8n /usr/local/bin/n8n && n8n --version
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install --locked \
         cargo-nextest@0.9.148 \
@@ -121,6 +119,7 @@ FROM n8n AS computer-files
 USER root
 COPY --from=computer-build /home/sandbox/veoveo-n8n-computer /usr/local/bin/veoveo-n8n-computer
 COPY nodes /opt/veoveo/n8n/nodes
+COPY --from=n8n /usr/lib/nodejs/npm /usr/local/lib/node_modules/npm
 RUN chmod -R a+rX /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/n8n /opt/veoveo/n8n \
     && chmod 0755 /usr/local/bin/node /usr/local/bin/veoveo-n8n-computer
 # The fork image's WORKDIR, /home/node, is closed to uid 10001; the check starts from /.
@@ -131,7 +130,9 @@ RUN set -e; scratch="$(mktemp -d)"; export HOME="$scratch"; \
         \( -type d \( ! -readable -o ! -executable \) \) -o \( -type f ! -readable \) 2>&1 | head -5)"; \
     if [ -n "$unreadable" ]; then echo "uid 10001 cannot read: $unreadable" >&2; exit 1; fi; \
     ls /opt/veoveo/n8n/nodes/n8n-nodes-veoveo; \
-    node --version; npm --version; /usr/local/lib/node_modules/n8n/bin/n8n --version; \
+    node --version; \
+    node /usr/local/lib/node_modules/npm/bin/npm-cli.js --version; \
+    /usr/local/lib/node_modules/n8n/bin/n8n --version; \
     veoveo-n8n-computer --help >/dev/null; \
     rm -rf "$scratch"
 
@@ -142,7 +143,7 @@ RUN set -e; scratch="$(mktemp -d)"; export HOME="$scratch"; \
 # n8n's native modules and the binary find the same C library and libstdc++ there; n8n's
 # native modules also need librdkafka1, which the Computer image installs.
 FROM scratch AS computer
-COPY --from=computer-files /usr/local/bin/node /usr/local/bin/node
+COPY --from=computer-files /usr/bin/node /usr/local/bin/node
 COPY --from=computer-files /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/npm
 COPY --from=computer-files /usr/local/lib/node_modules/n8n /usr/local/lib/node_modules/n8n
 COPY --from=computer-files /usr/local/bin/veoveo-n8n-computer /usr/local/bin/veoveo-n8n-computer
