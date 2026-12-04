@@ -248,6 +248,7 @@ template.
 | `NODE_ENV` | `production` | n8n runs as in production wherever it runs; without it n8n takes itself for a development build and drops its security headers, `X-Frame-Options` among them |
 | `N8N_LISTEN_ADDRESS`, `N8N_PORT` | `127.0.0.1`, `5678` | Only processes in the sandbox reach n8n |
 | `N8N_USER_FOLDER`, `N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS` | `/sandbox/state/n8n/home`, `true` | n8n's own settings file and folders live on the sandbox's persistent disk, readable by its user alone |
+| `SQLITE_TMPDIR` (SQLite only) | `sqlite-tmp` inside `N8N_USER_FOLDER`, mode 0700 | The wrapper prepares a writable private directory before invoking n8n. SQLite's native disk-backed migration scratch stays inside the admitted home instead of relying on the host's default temporary-directory search. Workflows retain their separate file-access folder |
 | `N8N_WEBHOOK_URL` | `{veoveo_public_base}/hooks/` | n8n builds and registers webhook URLs on the Hub's routes; a production webhook is `{N8N_WEBHOOK_URL}webhook/{path}`. n8n 2.46 deprecates `WEBHOOK_URL` for `N8N_WEBHOOK_URL`, which sets the base of test and production webhooks alike. No editor base URL is set: a runner serves no editor |
 | `N8N_INSTANCE_OWNER_MANAGED_BY_ENV`, `N8N_INSTANCE_OWNER_EMAIL`, `N8N_INSTANCE_OWNER_PASSWORD_HASH` | `true`, the server's owner address, the bcrypt hash of the password the server generates at every start, which n8n applies to its owner | n8n's owner exists from the first start, with no setup step |
 | `DB_TYPE`, `DB_POSTGRESDB_*`, `DB_TABLE_PREFIX` | `postgresdb`, the registration's login and schema `n8n`, `n8n_` | n8n's state lives in the installation's PostgreSQL, in the runner's own database |
@@ -545,7 +546,11 @@ credential rule names it.
   n8n's encryption key and its owner's password are generated once and kept there with
   mode 0600; n8n creates the owner from the environment with the password's hash, and
   the program mints its API key, with the workflow and tag scopes it uses, as the server
-  does. One person, one Computer: they are its owner.
+  does. Before any n8n command, the wrapper prepares private SQLite scratch under
+  its user folder and explicitly supplies `SQLITE_TMPDIR`; a preparation failure
+  stops startup rather than falling back to another path. The workflow file-access
+  restriction and filesystem policy are unchanged. One person, one Computer: they
+  are its owner.
 - **The editor.** The browser reaches the editor at `{base path}/apps/n8n/`, n8n's
   `N8N_PATH` and, under the Hub's public origin, its `N8N_EDITOR_BASE_URL`. The program
   forwards everything under `/apps/n8n/` to n8n's listener without the mount, streaming

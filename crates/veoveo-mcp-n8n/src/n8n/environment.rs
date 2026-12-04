@@ -1,5 +1,9 @@
 //! n8n's configuration, which reaches n8n only through its documented environment.
-use std::path::{Path, PathBuf};
+use std::{
+    fs,
+    os::unix::fs::{DirBuilderExt, PermissionsExt},
+    path::{Path, PathBuf},
+};
 
 use anyhow::{Context, Result, bail};
 use secrecy::{ExposeSecret, SecretString};
@@ -167,6 +171,29 @@ impl N8nSettings {
         Url::parse(&format!("http://{LISTEN_ADDRESS}:{PORT}/")).expect("n8n's loopback URL")
     }
 
+    fn sqlite_temp_directory(&self) -> PathBuf {
+        self.user_folder.join("sqlite-tmp")
+    }
+
+    /// SQLite may need disk-backed scratch during native migrations. Prepare it
+    /// inside the admitted private home before any n8n command can start.
+    pub(super) fn prepare_sqlite_temp(&self) -> Result<()> {
+        if matches!(&self.storage, N8nStorage::Sqlite) {
+            let folder = self.sqlite_temp_directory();
+            fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&folder)
+                .with_context(|| {
+                    format!("creating SQLite temporary directory {}", folder.display())
+                })?;
+            fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).with_context(|| {
+                format!("securing SQLite temporary directory {}", folder.display())
+            })?;
+        }
+        Ok(())
+    }
+
     /// n8n's environment. The values that are secrets are the database password, the
     /// encryption key and the owner's password hash.
     pub fn environment(&self, secrets: &N8nSecrets) -> Vec<(&'static str, String)> {
@@ -254,7 +281,13 @@ impl N8nSettings {
                     }
                 }
             }
-            N8nStorage::Sqlite => environment.push(("DB_TYPE", "sqlite".to_owned())),
+            N8nStorage::Sqlite => environment.extend([
+                ("DB_TYPE", "sqlite".to_owned()),
+                (
+                    "SQLITE_TMPDIR",
+                    self.sqlite_temp_directory().display().to_string(),
+                ),
+            ]),
         }
         if let Some(editor) = &self.editor {
             environment.extend([
@@ -417,6 +450,7 @@ mod tests {
         assert!(!environment.contains_key("N8N_PATH"));
         assert!(!environment.contains_key("N8N_EDITOR_BASE_URL"));
         assert!(!environment.contains_key("WEBHOOK_URL"));
+        assert!(!environment.contains_key("SQLITE_TMPDIR"));
     }
 
     #[test]
@@ -434,6 +468,10 @@ mod tests {
         )];
         let environment = environment(&settings);
         assert_eq!(environment["DB_TYPE"], "sqlite");
+        assert_eq!(
+            environment["SQLITE_TMPDIR"],
+            "/sandbox/state/n8n/home/sqlite-tmp"
+        );
         assert_eq!(environment["N8N_PATH"], "/computer/c/abc/apps/n8n/");
         assert_eq!(
             environment["N8N_EDITOR_BASE_URL"],
@@ -453,6 +491,48 @@ mod tests {
                 "{name}"
             );
         }
+    }
+
+    #[test]
+    fn sqlite_scratch_is_private_prepared_and_explicit_for_child_commands() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut settings = settings("postgres://host/veoveo?sslmode=disable", None).unwrap();
+        settings.user_folder = directory.path().join("private/home");
+        settings.files = directory.path().join("workflow-files");
+        settings.prepare_sqlite_temp().unwrap();
+        assert!(
+            !settings.user_folder.exists(),
+            "PostgreSQL needs no SQLite scratch"
+        );
+        settings.storage = N8nStorage::Sqlite;
+        settings.prepare_sqlite_temp().unwrap();
+        let scratch = settings.sqlite_temp_directory();
+        assert!(scratch.is_dir());
+        assert_eq!(
+            fs::metadata(&scratch).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        assert!(!scratch.starts_with(&settings.files));
+        fs::write(scratch.join("probe"), b"writable").unwrap();
+        fs::set_permissions(&scratch, fs::Permissions::from_mode(0o777)).unwrap();
+        settings.prepare_sqlite_temp().unwrap();
+        assert_eq!(
+            fs::metadata(&scratch).unwrap().permissions().mode() & 0o777,
+            0o700
+        );
+        let secrets = N8nSecrets {
+            encryption_key: SecretString::from("synthetic-key"),
+            owner_password_hash: SecretString::from("synthetic-hash"),
+        };
+        for arguments in [["--version"], ["start"], ["import:credentials"]] {
+            let command = settings.command(&secrets, &arguments);
+            assert!(command.as_std().get_envs().any(|(key, value)| {
+                key == "SQLITE_TMPDIR" && value == Some(scratch.as_os_str())
+            }));
+        }
+        fs::remove_dir_all(&scratch).unwrap();
+        fs::write(&scratch, b"not a directory").unwrap();
+        assert!(settings.prepare_sqlite_temp().is_err());
     }
 
     #[test]

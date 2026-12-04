@@ -69,6 +69,7 @@ impl N8n {
             .align_n8n_settings(&encryption_key)
             .context("making n8n's settings file name the database's key")?;
         let secrets = N8nSecrets::new(encryption_key, password)?;
+        settings.prepare_sqlite_temp()?;
         std::fs::create_dir_all(&settings.files)
             .with_context(|| format!("creating {}", settings.files.display()))?;
         // n8n's command line reports its version while the server starts n8n.
