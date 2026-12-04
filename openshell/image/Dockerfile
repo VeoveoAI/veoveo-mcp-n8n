@@ -3,14 +3,14 @@
 # Node.js with n8n from the VeoveoAI fork, which the server runs as its child. Both are
 # Debian trixie (glibc), as the installation's Lore CLI that every start runs is.
 #
-# n8n comes from the fork's image in the installation's registry: commit 628b2aa58316 of
+# n8n comes from the fork's image in the installation's registry: commit 0dd3bc2e2a6a of
 # VeoveoAI/n8n (n8n 2.50.6, the schema check before CREATE SCHEMA,
 # N8N_SANDBOX_SERVICE_HOMES, a home for each sandbox, an MCP client that offers MCP
 # 2026-07-28 first, and the environment alone setting the Assistant's environment-managed
 # settings, and the Assistant loading MCP skills, asking before any it does not trust), built
 # on node:26.13.1-trixie-slim.
 # Only the factory's BuildKit reaches that registry.
-FROM registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:f23eb7594b2621c64af9bb58834730fd659dedce4f6a860b1d81bb7838824429 AS n8n
+FROM registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:5a6c4bd23e12bcfd8b7b832a039e149153680de585ed4bc5f76857caae9ffd52 AS n8n
 
 FROM rust:1.100.0-trixie@sha256:223cc32ddca8f3ee90c436dbc94b6b5f052ea7f9653c5201e9612f08ad7d21b8
 USER root
