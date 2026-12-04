@@ -4,14 +4,14 @@
 # deployable image.
 
 ARG COMPONENT=veoveo-mcp-n8n
-# n8n from the VeoveoAI fork, commit c5b795ef (n8n 2.48.7, the schema check before
+# n8n from the VeoveoAI fork, commit 628b2aa58316 (n8n 2.50.6, the schema check before
 # CREATE SCHEMA, N8N_SANDBOX_SERVICE_HOMES, a home for each sandbox, an MCP client that
 # offers MCP 2026-07-28 first, and the environment alone setting the Assistant's
 # environment-managed settings, and the Assistant loading MCP skills, asking before any it
 # does not trust), built on node:26.13.1-trixie-slim, by digest. The default
 # names the installation's registry; a host that reaches it under another address passes
 # the same digest there.
-ARG N8N_IMAGE=registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:8577f9df2d4a3ce9529118378db0bb3189ed250e2c9d8a3e8e7a0906885de2a7
+ARG N8N_IMAGE=registry.veoveo-system.svc.cluster.local:5000/veoveo/n8n@sha256:f23eb7594b2621c64af9bb58834730fd659dedce4f6a860b1d81bb7838824429
 
 FROM ${N8N_IMAGE} AS n8n
 
