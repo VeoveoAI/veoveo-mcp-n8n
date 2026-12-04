@@ -139,5 +139,5 @@ fn the_templates_rules_name_n8n_s_program_by_its_image_path() {
     // The repository's own image installs n8n's program there.
     let image =
         std::fs::read_to_string(Path::new(REPOSITORY).join("openshell/image/Dockerfile")).unwrap();
-    assert!(image.contains("COPY --from=n8n /usr/local/bin/node /usr/local/bin/node"));
+    assert!(image.contains("COPY --from=n8n /usr/bin/node /usr/local/bin/node"));
 }
