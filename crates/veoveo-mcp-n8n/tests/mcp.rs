@@ -74,7 +74,7 @@ fn app() -> AppHtml {
 /// The server on `db` serving `tenant` with `n8n`, its hooks and its Tasks, and the pool
 /// it holds, which the test closes.
 async fn hosted(db: &TestDb, n8n: &FakeN8n, tenant: &str) -> (HostedServer, PlatformStore) {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = veoveo_hub_sdk::tls::install();
     let store = db.server_store(&server()).await;
     let pool = store.clone();
     let workflows = WorkflowStore::new(store.clone());

@@ -241,7 +241,7 @@ fn applied() -> AppliedWorkflow {
 }
 
 pub async fn harness(granted: &[&str]) -> Harness {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = veoveo_hub_sdk::tls::install();
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .with_test_writer()

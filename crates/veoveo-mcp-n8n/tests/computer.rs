@@ -479,7 +479,7 @@ struct Fixture {
 }
 
 async fn fixture() -> Fixture {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = veoveo_hub_sdk::tls::install();
     let directory = tempfile::tempdir().unwrap();
     let home = directory.path().join("home");
     let (lore, lore_log) = fake_lore(directory.path());

@@ -118,7 +118,7 @@ pub fn assistant_environment(
 pub const APPROVED_SKILLS: [&str; 1] = ["skill://"];
 
 pub async fn run() -> Result<()> {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    veoveo_hub_sdk::tls::install().context("installing the Veoveo TLS profile")?;
     let args = config::Args::parse();
     let _telemetry =
         veoveo_hub_sdk::init_server_telemetry("veoveo-n8n-computer", "info,veoveo_mcp_n8n=debug")?;

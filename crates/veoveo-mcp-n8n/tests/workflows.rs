@@ -111,7 +111,7 @@ fn decided(decisions: &[Decision]) -> Vec<&'static str> {
 
 #[tokio::test]
 async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = veoveo_hub_sdk::tls::install();
     tokio::time::timeout(Duration::from_secs(600), async {
         let db = TestDb::new().await;
         db.migrate_server(&server(), migrator()).await;
