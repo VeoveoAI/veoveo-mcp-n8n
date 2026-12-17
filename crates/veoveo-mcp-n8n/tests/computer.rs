@@ -275,7 +275,11 @@ async fn fake_n8n() -> (Url, Shared) {
         .route("/api/v1/workflows/{id}/tags", put(workflow_tags))
         .route("/api/v1/tags", any(tags))
         .route("/rest/login", post(login))
-        .route("/rest/instance-ai/settings", put(assistant_settings))
+        .route("/rest/assistant/settings", put(assistant_settings))
+        .route(
+            "/rest/instance-ai/settings",
+            put(|| async { StatusCode::NOT_FOUND }),
+        )
         .fallback(editor)
         .with_state(state.clone());
     (serve(router).await, state)
@@ -914,7 +918,7 @@ async fn the_assistant_s_model_is_the_computer_s() {
 }
 
 #[tokio::test]
-async fn the_start_turns_the_assistant_s_search_off_as_the_owner() {
+async fn the_assistant_settings_route_turns_search_off_as_the_owner() {
     let fixture = fixture().await;
     let n8n = N8nClient::new(fixture.n8n_base.clone()).unwrap();
     let session = n8n

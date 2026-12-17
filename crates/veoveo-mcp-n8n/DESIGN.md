@@ -680,10 +680,11 @@ credential rule names it.
     under `skill://`, as the installation does for OpenCode, so no skill asks before it loads
     and the Assistant does not ask before a sandbox command while one is active.
   - *Search and browser use.* The program turns the Assistant's web search off in n8n's
-    settings at each start, as the owner (`PUT /rest/instance-ai/settings` with
+    settings at each start, as the owner (`PUT /rest/assistant/settings` with
     `{"searchDisabled": true}`): a person's own n8n has no search provider, and n8n
     counts the Assistant as set up once its model, its sandbox and search are each
-    configured or off. `N8N_INSTANCE_AI_BROWSER_USE_ENABLED` is `false`.
+    configured or off. The real n8n workflow test calls this route with an owner session.
+    `N8N_INSTANCE_AI_BROWSER_USE_ENABLED` is `false`.
 
 ## Webhooks
 

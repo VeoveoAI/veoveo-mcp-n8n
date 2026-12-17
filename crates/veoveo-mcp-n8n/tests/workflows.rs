@@ -35,7 +35,7 @@ use veoveo_mcp_n8n::{
     migrator,
     n8n::{
         API_KEY_SCOPES, N8n, N8nDatabase, N8nSettings, N8nStorage, STOP_GRACE, StateDirectory,
-        UNKNOWN_VERSION, generate_secret,
+        OWNER_EMAIL, UNKNOWN_VERSION, generate_secret,
     },
     runs::{N8nTasks, Runner},
     server,
@@ -348,6 +348,11 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         let minted = state.api_key().unwrap().expect("a key minted on the new disk");
         assert_ne!(minted.expose_secret(), key.expose_secret());
         let client = fresh.client().clone();
+        let owner = client.login(OWNER_EMAIL, &password).await.unwrap();
+        client
+            .disable_assistant_search(&owner)
+            .await
+            .expect("the deployed n8n accepts the owner-scoped Assistant settings update");
         let applied = workflows::apply(&client, &store, tenant, std::slice::from_ref(&first))
             .await
             .unwrap();

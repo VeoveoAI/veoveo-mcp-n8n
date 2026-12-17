@@ -330,7 +330,7 @@ impl N8nClient {
     /// n8n has no search provider, and the Assistant counts as set up once search is either
     /// connected or off.
     pub async fn disable_assistant_search(&self, session: &OwnerSession) -> Result<(), N8nError> {
-        let path = "rest/instance-ai/settings";
+        let path = "rest/assistant/settings";
         let response = self
             .http
             .put(self.url(path))
