@@ -34,8 +34,8 @@ use veoveo_mcp_n8n::{
     mcp::{AUTHORIZATION, N8nMcp, Served},
     migrator,
     n8n::{
-        API_KEY_SCOPES, N8n, N8nDatabase, N8nSettings, N8nStorage, STOP_GRACE, StateDirectory,
-        OWNER_EMAIL, UNKNOWN_VERSION, generate_secret,
+        API_KEY_SCOPES, N8n, N8nDatabase, N8nSettings, N8nStorage, OWNER_EMAIL, STOP_GRACE,
+        StateDirectory, UNKNOWN_VERSION, generate_secret,
     },
     runs::{N8nTasks, Runner},
     server,
