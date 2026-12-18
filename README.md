@@ -5,7 +5,9 @@ each team's repository at its top level; the Hub runs one runner per link, whose
 sandbox runs n8n beside the server. The server applies the team's workflows, runs them as
 durable Tasks through the Hub and serves their executions, its status and an overview
 App. n8n stays contained: it reaches nothing except through OpenShell's proxy or through
-the server and the Hub, and a runner serves no editor; people edit in their own Computer.
+the server and the Hub. The runner's overview is a sandboxed App at
+`/apps/n8n/overview` on the Hub's public host. People edit in their own Computer at
+`/computer/apps/n8n/`, through its admitted program mount.
 
 The design is in [crates/veoveo-mcp-n8n/DESIGN.md](crates/veoveo-mcp-n8n/DESIGN.md).
 

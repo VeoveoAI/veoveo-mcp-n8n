@@ -14,7 +14,8 @@ through the Hub. n8n stays contained: everything it reaches goes through OpenShe
 proxy or through the server and the Hub. n8n holds no real credential, no Hub credential
 and no route of its own, and only the server uses n8n's owner account: a runner serves
 no editor. People edit workflows in n8n in their own Computer and push the files to the
-team's repository.
+team's repository. The sandboxed overview opens from Home or `/apps/n8n/overview`
+on the Hub's public host. The runner declares public hooks and no app origin.
 
 A repository made from this one is one n8n project. It renames the slug, as a
 repository made from the template does, and keeps the structure.
@@ -538,7 +539,9 @@ A server that is no runner names no link: the overview reads `n8n://status` and 
 
 `veoveo-n8n-computer` runs n8n in a person's own Computer, as a program of the Computer
 version that the Hub forwards `/computer/c/{computer}/apps/n8n/…` to on a loopback port,
-5680 by default. It is the one program of the Computer that calls the Hub and the model
+5680 by default, on the Hub's public host. The stable entry `/computer/apps/n8n/`
+resolves to the signed-in person's admitted Computer program. The editor belongs to
+that mount. The wrapper is the Computer program that calls the Hub and the model
 for n8n: n8n's process receives none of the Computer's credential placeholders and no
 credential rule names it.
 
