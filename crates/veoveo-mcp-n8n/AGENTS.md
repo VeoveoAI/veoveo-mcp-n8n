@@ -53,6 +53,6 @@ through the server and the Hub. A runner serves no editor.
   contract alone.
 - Every statement is a `.sql` file under `src/store/workflows/` or `src/store/runs/` run
   through sqlx's checked macros. Regenerate `.sqlx` after changing a query or a migration.
-- `docker build --target check .` runs the gate. Its `N8N_IMAGE` names the fork's image by
+- `docker build --target check .` is a recommended option for component checks. Its `N8N_IMAGE` names the fork's image by
   digest in the installation's registry; a host that reaches that registry under another
   address passes the same digest there.

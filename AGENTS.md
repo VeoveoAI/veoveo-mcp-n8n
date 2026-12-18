@@ -9,7 +9,7 @@ own rules are in [`crates/veoveo-mcp-n8n/AGENTS.md`](crates/veoveo-mcp-n8n/AGENT
   [veoveo-template-mcp-rust](https://github.com/VeoveoAI/veoveo-template-mcp-rust) and
   keeps its [rules](https://github.com/VeoveoAI/veoveo-template-mcp-rust/blob/main/AGENTS.md):
   MCP from veoveo-hub-sdk, state from veoveo-core, checked SQL in the server's own
-  schema, pinned versions and the `check` gate.
+  schema, pinned versions and recommended component checks.
 - Use n8n from the [VeoveoAI fork](https://github.com/VeoveoAI/n8n) at its pinned revision.
   Adapt it through its documented environment, its public API and its custom-node
   extension point; a change n8n itself needs goes to the fork, recorded in its
