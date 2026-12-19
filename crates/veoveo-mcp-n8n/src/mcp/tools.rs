@@ -48,7 +48,7 @@ pub(super) async fn view(
     {
         Some(id) => domain
             .workflows
-            .by_n8n_id(tenant, &id)
+            .identity_by_n8n_id(tenant, &id)
             .await
             .map_err(store_error)?
             .map(|applied| applied.workflow),

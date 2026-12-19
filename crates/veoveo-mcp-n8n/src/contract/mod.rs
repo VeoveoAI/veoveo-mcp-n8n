@@ -3,8 +3,12 @@
 
 mod calls;
 pub use calls::{
-    Executions, N8nProvider, ReadExecution, ReadExecutions, ReadStatus, ReadWorkflow,
-    ReadWorkflows, Workflows,
+    Executions, N8nProvider, ReadExecution, ReadExecutionDescription, ReadExecutions, ReadStatus,
+    ReadWorkflow, ReadWorkflowDescription, ReadWorkflows, Workflows,
+};
+mod ontology;
+pub use ontology::{
+    execution_type, execution_types, workflow_reference, workflow_type, workflow_types,
 };
 mod ids;
 mod permissions;

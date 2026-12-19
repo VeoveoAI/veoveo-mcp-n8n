@@ -459,6 +459,41 @@ The listing's cursor is the server's, bound to its filters and limit; a next pag
 for the executions after the cursor's, in n8n's own cursor form, and n8n lists a running
 execution only when the status filter asks for `running`.
 
+### Workflow meaning
+
+A runner exposes its applied workflows through the
+[SDK knowledge and ontology contracts](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md#ontology).
+Use `n8n.workflows.read`, the current repository grant, the runner's
+tenant check and the existing summary read. Search the workflow names
+in the `n8n.workflows` collection through the SDK snapshot ranking and the
+caller-bound Embedding client. Search and description select workflow identity
+columns from the applied-workflow records, using the same tenant restriction
+as ordinary reads. Recheck the bounded identity snapshot before returning a
+ranked result. Execution descriptions request n8n's summary without data,
+using the same native workflow identity lookup as the execution summary. Pair the `n8n://workflow/{workflow}`
+template with `n8n://workflow/{workflow}/description`. Use the types
+`http://www.w3.org/ns/prov#Entity` and
+`https://veoveo.ai/vocab/Workflow` for both search and description.
+The Hub projects each native URI through the selected link. Two runners
+may serve the same name with different inputs and grants.
+
+Pair `n8n://execution/{execution_id}` with
+`n8n://execution/{execution_id}/description`. An execution is a
+`http://www.w3.org/ns/prov#Activity` and a
+`https://veoveo.ai/vocab/WorkflowExecution`. Start with exactly the
+caller's admitted summary. When that summary identifies a readable
+workflow, link to its logical resource with
+[dcterms:references](https://www.dublincore.org/specifications/dublin-core/dcmi-terms/#references).
+The current applied file digest cannot identify the historical program
+unless the execution itself establishes that digest. Omit an unavailable
+workflow. Neither search nor descriptions read or expose node values,
+webhook paths, credentials, inputs, outputs, failure messages or run data.
+
+The SDK SHACL shapes use the same type IRIs. The `Workflow` shape
+declares no adjacent records. The `WorkflowExecution` shape declares
+the optional outgoing `dcterms:references` path to `Workflow`. The
+declaration includes no execution, repository, link name or workflow ID.
+
 ### Execution Data
 
 An execution's data, its nodes' inputs and outputs and its result, follows the authority

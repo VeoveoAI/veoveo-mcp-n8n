@@ -5,24 +5,36 @@ use super::{N8nMcp, n8n_error, policy, store_error};
 use crate::{
     contract::{
         AppliedFile, ExecutionNumber, ExecutionView, Executions, N8nPermission, N8nResource,
-        ReadExecution, ReadExecutions, ReadStatus, ReadWorkflow, ReadWorkflows, StatusView,
-        WorkflowSummary, WorkflowView, Workflows,
+        ReadExecution, ReadExecutionDescription, ReadExecutions, ReadStatus, ReadWorkflow,
+        ReadWorkflowDescription, ReadWorkflows, StatusView, WorkflowSummary, WorkflowView,
+        Workflows, execution_type, execution_types, workflow_reference, workflow_type,
+        workflow_types,
     },
     store::AppliedWorkflow,
     workflows::webhooks,
 };
 use rmcp::{ErrorData as McpError, RoleServer, service::RequestContext};
+use std::collections::BTreeMap;
 use veoveo_hub_sdk::{
     definition::ReadCollection,
     hosting::{ReadCache, ResourceBuilder, RoutesBuilder, hub_identity},
+    ontology::{OntologyDescription, RelatedNode, ShapePath, ShapeProperty, ontology_shape},
 };
-use veoveo_types::{LiveKeyset, Page, Pager};
+use veoveo_types::{LiveKeyset, Page, Pager, ResourceAddress as _};
 
 pub(super) fn register(routes: RoutesBuilder<N8nMcp>) -> RoutesBuilder<N8nMcp> {
     routes
         .template::<ReadWorkflow, _, _>(
             ResourceBuilder::new("Workflow")
+                .knowledge(super::knowledge::collection())
                 .reader(read_workflow)
+                .policy(policy(N8nPermission::WorkflowsRead))
+                .cache(ReadCache::NoStore),
+        )
+        .ontology_shaped::<ReadWorkflow, ReadWorkflowDescription, _, _>(
+            ontology_shape(workflow_type(), vec![]).expect("Workflow shape"),
+            ResourceBuilder::new("Workflow description")
+                .reader(read_workflow_description)
                 .policy(policy(N8nPermission::WorkflowsRead))
                 .cache(ReadCache::NoStore),
         )
@@ -36,6 +48,20 @@ pub(super) fn register(routes: RoutesBuilder<N8nMcp>) -> RoutesBuilder<N8nMcp> {
         .template::<ReadExecution, _, _>(
             ResourceBuilder::new("Execution")
                 .reader(read_execution)
+                .policy(policy(N8nPermission::WorkflowsRead))
+                .cache(ReadCache::NoStore),
+        )
+        .ontology_shaped::<ReadExecution, ReadExecutionDescription, _, _>(
+            ontology_shape(
+                execution_type(),
+                vec![ShapeProperty::new(
+                    ShapePath::direct(workflow_reference()),
+                    workflow_type(),
+                )],
+            )
+            .expect("Execution shape"),
+            ResourceBuilder::new("Execution description")
+                .reader(read_execution_description)
                 .policy(policy(N8nPermission::WorkflowsRead))
                 .cache(ReadCache::NoStore),
         )
@@ -236,4 +262,66 @@ async fn read_execution(
         .map_err(n8n_error)?
         .ok_or_else(|| McpError::invalid_params("no such execution", None))?;
     super::tools::view(&domain, tenant, execution, Some(access)).await
+}
+
+async fn read_workflow_description(
+    domain: N8nMcp,
+    read: ReadWorkflowDescription,
+    context: RequestContext<RoleServer>,
+) -> Result<OntologyDescription, McpError> {
+    let identity = hub_identity(&context)?;
+    let tenant = domain.tenant(&identity)?;
+    let applied = domain
+        .workflows
+        .identity(tenant, &read.workflow)
+        .await
+        .map_err(store_error)?
+        .ok_or_else(|| McpError::invalid_params("no such workflow", None))?;
+    Ok(OntologyDescription {
+        id: address(N8nResource::Workflow(applied.workflow))?,
+        types: workflow_types(),
+        direct: Default::default(),
+        reverse: Default::default(),
+    })
+}
+
+fn address(resource: N8nResource) -> Result<veoveo_types::ResourceUri, McpError> {
+    resource
+        .to_uri()
+        .map_err(|_| McpError::internal_error("invalid n8n resource address", None))
+}
+
+async fn read_execution_description(
+    domain: N8nMcp,
+    read: ReadExecutionDescription,
+    context: RequestContext<RoleServer>,
+) -> Result<OntologyDescription, McpError> {
+    let identity = hub_identity(&context)?;
+    let tenant = domain.tenant(&identity)?;
+    domain.access(tenant, &identity, &read.execution).await?;
+    let execution = domain
+        .n8n
+        .execution(&read.execution, false)
+        .await
+        .map_err(n8n_error)?
+        .filter(|execution| execution.id == read.execution)
+        .ok_or_else(|| McpError::invalid_params("no such execution", None))?;
+    let summary = super::tools::view(&domain, tenant, execution, None).await?;
+    let mut direct = BTreeMap::new();
+    if let Some(name) = summary.workflow {
+        direct.insert(
+            workflow_reference(),
+            vec![RelatedNode {
+                id: address(N8nResource::Workflow(name))?,
+                types: workflow_types(),
+                referenced_by: vec![],
+            }],
+        );
+    }
+    Ok(OntologyDescription {
+        id: address(N8nResource::Execution(read.execution))?,
+        types: execution_types(),
+        direct,
+        reverse: Default::default(),
+    })
 }

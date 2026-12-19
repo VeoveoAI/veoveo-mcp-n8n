@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT workflow, n8n_workflow_id, file_sha256\nFROM n8n.applied_workflow\nWHERE tenant = $1 AND workflow = $2\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workflow",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "n8n.applied_workflow",
+            "name": "workflow"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "n8n_workflow_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "n8n.applied_workflow",
+            "name": "n8n_workflow_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "file_sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "n8n.applied_workflow",
+            "name": "file_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "09ad3b69326f0d8d97a186e441b6d3cf7943cdeacbd9d20d9f38ac89d03225d0"
+}

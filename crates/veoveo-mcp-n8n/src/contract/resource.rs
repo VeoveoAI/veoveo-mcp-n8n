@@ -67,6 +67,8 @@ pub enum N8nResource {
     Workflows,
     #[resource(template = "n8n://workflow/{workflow}")]
     Workflow(#[resource(variable = "workflow", codec = N8nFieldCodec)] WorkflowName),
+    #[resource(template = "n8n://workflow/{workflow}/description")]
+    WorkflowDescription(#[resource(variable="workflow",codec=N8nFieldCodec)] WorkflowName),
     #[resource(template = "n8n://status")]
     Status,
     #[resource(template = "n8n://executions{?workflow,status}")]
@@ -78,6 +80,8 @@ pub enum N8nResource {
     },
     #[resource(template = "n8n://execution/{execution_id}")]
     Execution(#[resource(variable = "execution_id", codec = N8nFieldCodec)] ExecutionId),
+    #[resource(template = "n8n://execution/{execution_id}/description")]
+    ExecutionDescription(#[resource(variable="execution_id",codec=N8nFieldCodec)] ExecutionId),
 }
 
 fn route_error(error: ResourceRouteError) -> N8nResourceError {
@@ -162,6 +166,8 @@ mod tests {
             "n8n://executions?workflow=hello-veoveo",
             "n8n://executions?workflow=hello-veoveo&status=error",
             "n8n://execution/42",
+            "n8n://workflow/hello-veoveo/description",
+            "n8n://execution/42/description",
         ] {
             let address = parse(uri).unwrap_or_else(|error| panic!("{uri}: {error}"));
             assert_eq!(address.to_uri().unwrap().as_str(), uri);

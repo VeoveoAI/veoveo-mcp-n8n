@@ -4,6 +4,7 @@
 //! of each exchange, not n8n.
 #![allow(dead_code)]
 
+mod embedding;
 pub mod mesh;
 
 use std::{
@@ -38,6 +39,7 @@ pub struct FakeExecution {
 #[derive(Default)]
 pub struct FakeState {
     pub executions: BTreeMap<u64, FakeExecution>,
+    pub execution_reads: Vec<(u64, bool)>,
     pub dispatches: Vec<(HeaderMap, Value)>,
     pub deliveries: Vec<(Method, String, HeaderMap, Bytes)>,
     pub stops: Vec<u64>,
@@ -177,17 +179,15 @@ async fn execution(
             Json(json!({"message": "unauthorized"})),
         );
     }
-    let state = state.lock().unwrap();
+    let mut state = state.lock().unwrap();
+    let include_data = query
+        .get("includeData")
+        .is_some_and(|value| value == "true");
+    state.execution_reads.push((id, include_data));
     match state.executions.get(&id) {
         Some(execution) => (
             StatusCode::OK,
-            Json(execution_json(
-                id,
-                execution,
-                query
-                    .get("includeData")
-                    .is_some_and(|value| value == "true"),
-            )),
+            Json(execution_json(id, execution, include_data)),
         ),
         None => (StatusCode::NOT_FOUND, Json(json!({"message": "Not Found"}))),
     }

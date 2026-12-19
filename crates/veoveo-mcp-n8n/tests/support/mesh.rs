@@ -212,6 +212,7 @@ pub struct Harness {
     pub db: TestDb,
     pub n8n: FakeN8n,
     pub mesh: RunningMesh,
+    pub embedded_texts: Arc<std::sync::Mutex<Vec<String>>>,
     pub calls: ServerCalls,
     pub tenant: TenantId,
     /// The n8n instance the worker names its jobs with.
@@ -258,6 +259,7 @@ pub async fn harness(granted: &[&str]) -> Harness {
         .unwrap();
 
     let mut mesh = TestMesh::bind().await;
+    let embedded_texts = super::embedding::serve(&mut mesh);
     let calls = mesh.register(AUTHORIZATION.clone());
     let routes_runtime = TaskRuntime::new(
         store.clone(),
@@ -318,6 +320,7 @@ pub async fn harness(granted: &[&str]) -> Harness {
         db,
         n8n,
         mesh,
+        embedded_texts,
         calls,
         tenant,
         instance,

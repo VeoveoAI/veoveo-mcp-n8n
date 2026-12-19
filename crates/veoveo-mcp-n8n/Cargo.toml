@@ -27,6 +27,8 @@ contract = [
 server = [
     "contract",
     "veoveo-hub-sdk/server",
+    "dep:veoveo-mcp-embedding",
+    "veoveo-mcp-embedding/client",
     "dep:anyhow",
     "dep:axum",
     "dep:base64",
@@ -74,6 +76,7 @@ serde = { workspace = true, optional = true }
 thiserror = { workspace = true, optional = true }
 uuid = { workspace = true, optional = true }
 veoveo-hub-sdk = { workspace = true, features = ["contract"], optional = true }
+veoveo-mcp-embedding = { workspace = true, optional = true }
 veoveo-types = { workspace = true, optional = true }
 
 anyhow = { workspace = true, optional = true }

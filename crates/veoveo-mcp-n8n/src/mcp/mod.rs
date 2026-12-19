@@ -2,6 +2,7 @@
 //! permissions and the server's surface: the hooks, a public route prefix.
 mod app;
 mod declarations;
+mod knowledge;
 mod requirements;
 mod resources;
 mod setup;
@@ -149,6 +150,10 @@ static ROUTES: LazyLock<Routes<N8nMcp>> = LazyLock::new(|| {
     for permission in crate::bridge::uses() {
         routes = routes.uses(permission);
     }
+    let routes = routes.knowledge(
+        policy(N8nPermission::WorkflowsRead),
+        knowledge::WorkflowSearch,
+    );
     let routes = tools::register(routes);
     let routes = resources::register(routes);
     app::register(routes).build()

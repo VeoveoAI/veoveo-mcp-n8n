@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Only the applied workflow identities, in name order, with the same tenant bound.\nSELECT workflow, n8n_workflow_id, file_sha256\nFROM n8n.applied_workflow\nWHERE tenant = $1\nORDER BY workflow\nLIMIT $2\n",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "workflow",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "n8n.applied_workflow",
+            "name": "workflow"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "n8n_workflow_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "n8n.applied_workflow",
+            "name": "n8n_workflow_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "file_sha256",
+        "type_info": "Bytea",
+        "origin": {
+          "Table": {
+            "table": "n8n.applied_workflow",
+            "name": "file_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "08d5b67ba8c4768ebb8e37382901377cb061592a2204cd04b225ec7a4d2e40ae"
+}

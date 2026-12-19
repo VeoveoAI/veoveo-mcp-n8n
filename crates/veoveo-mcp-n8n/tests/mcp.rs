@@ -263,13 +263,27 @@ async fn discovery_lists_the_overview_app_with_run_linked_and_no_editor() {
             assert!(uris.contains(&uri), "{uri}: {uris:?}");
         }
         assert!(!listed.to_string().contains("editor"), "{listed}");
-        let templates = full
-            .rpc("resources/templates/list", json!({}))
-            .await
-            .to_string();
+        let listed_templates = full.rpc("resources/templates/list", json!({})).await;
+        let descriptor = listed_templates["result"]["resourceTemplates"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|template| template["uriTemplate"] == "n8n://workflow/{workflow}")
+            .unwrap();
+        assert_eq!(
+            descriptor["_meta"]["ai.veoveo/knowledge"]["collection"],
+            "n8n.workflows"
+        );
+        assert_eq!(
+            descriptor["_meta"]["ai.veoveo/ontology"]["descriptionTemplate"],
+            "n8n://workflow/{workflow}/description"
+        );
+        let templates = listed_templates.to_string();
         for template in [
             "n8n://workflow/{workflow}",
             "n8n://execution/{execution_id}",
+            "n8n://workflow/{workflow}/description",
+            "n8n://execution/{execution_id}/description",
             "n8n://executions{?workflow,status,limit,cursor}",
         ] {
             assert!(templates.contains(template), "{template}: {templates}");
@@ -285,7 +299,15 @@ async fn discovery_lists_the_overview_app_with_run_linked_and_no_editor() {
             .filter_map(|tool| tool["name"].as_str())
             .collect();
         names.sort_unstable();
-        assert_eq!(names, ["retry_execution", "run", "stop_execution"]);
+        assert_eq!(
+            names,
+            [
+                "retry_execution",
+                "run",
+                "search_knowledge",
+                "stop_execution"
+            ]
+        );
         for tool in tools {
             let ui = &tool["_meta"]["ui"];
             if tool["name"] == "run" {
@@ -389,6 +411,10 @@ async fn workflows_and_status_read_with_their_permissions_for_one_tenant() {
             workflow["webhooks"][0]["url"],
             "https://hub.veoveo.test/instances/019a5b30-0000-7000-8000-000000000001/n8n/hooks/webhook/hello-veoveo"
         );
+        let description=read_description(&full,None,"n8n://workflow/hello-veoveo/description").await;
+        assert_eq!(description,json!({"@id":"n8n://workflow/hello-veoveo","@type":["http://www.w3.org/ns/prov#Entity","https://veoveo.ai/vocab/Workflow"]}));
+        let missing_description=read(&full,"n8n://workflow/not-applied/description").await;
+        assert!(error_message(&missing_description).contains("no such workflow"));
         let missing = read(&full, "n8n://workflow/not-applied").await;
         assert!(error_message(&missing).contains("no such workflow"), "{missing}");
 
@@ -439,21 +465,27 @@ async fn workflows_and_status_read_with_their_permissions_for_one_tenant() {
             .await;
         assert!(error_message(&denied).contains("n8n.workflows.run"), "{denied}");
         let (none, none_pool) = hub(&db, &n8n, "tenant-a", &[]).await;
-        for uri in ["n8n://workflows", "n8n://status", "ui://n8n/overview"] {
+        for uri in ["n8n://workflows", "n8n://status", "ui://n8n/overview","n8n://workflow/hello-veoveo/description","n8n://execution/1/description"] {
             let denied = read(&none, uri).await;
             assert!(error_message(&denied).contains("n8n.workflows.read"), "{uri}: {denied}");
         }
 
+        let disjoint=json!({"name":"search_knowledge","arguments":{"parts":[{"type":"text","text":"hello"}],"types":["https://schema.org/Person"]}});
+        let denied=none.rpc("tools/call",disjoint.clone()).await;
+        assert!(error_message(&denied).contains("n8n.workflows.read"),"{denied}");
+
         // A runner that serves another tenant refuses this caller.
         let (other, other_pool) =
             hub(&db, &n8n, "reference", &[WorkflowsRead, ExecutionsWrite]).await;
-        for uri in ["n8n://workflows", "n8n://workflow/hello-veoveo", "n8n://status", "n8n://executions", "n8n://execution/1"] {
+        for uri in ["n8n://workflows", "n8n://workflow/hello-veoveo", "n8n://status", "n8n://executions", "n8n://execution/1","n8n://workflow/hello-veoveo/description","n8n://execution/1/description"] {
             let refused = read(&other, uri).await;
             assert!(
                 error_message(&refused).contains("serves another tenant"),
                 "{uri}: {refused}"
             );
         }
+        let refused_search=other.rpc("tools/call",disjoint).await;
+        assert!(refused_search.to_string().contains("serves another tenant"),"{refused_search}");
         let refused = other
             .rpc("tools/call", json!({"name": "stop_execution", "arguments": {"execution": "1"}}))
             .await;
@@ -716,4 +748,79 @@ async fn the_hooks_reach_n8n_s_webhooks_alone() {
         assert_eq!(status, StatusCode::NOT_FOUND, "{path}");
     }
     hub_pool.close().await;
+}
+
+async fn read_description(hub: &TestHub, bearer: Option<&str>, uri: &str) -> Value {
+    let response = match bearer {
+        Some(bearer) => read_as(hub, bearer, uri).await,
+        None => read(hub, uri).await,
+    };
+    let result = &response["result"];
+    assert_eq!(
+        result["_meta"]["ai.veoveo/ontology"],
+        json!({"revision":1}),
+        "{response}"
+    );
+    assert_eq!(result["ttlMs"], 0);
+    assert_eq!(result["cacheScope"], "private");
+    assert_eq!(result["contents"][0]["uri"], uri);
+    assert_eq!(result["contents"][0]["mimeType"], "application/ld+json");
+    read_json(&response)
+}
+
+#[tokio::test]
+async fn execution_description_reuses_summary_identity_without_reading_data() {
+    tokio::time::timeout(Duration::from_secs(60),async{
+        let db=TestDb::new().await;db.migrate_server(&server(),migrator()).await;
+        let fake=FakeN8n::start().await;
+        let (hub,pool)=hub(&db,&fake,"tenant-a",&[WorkflowsRead]).await;
+        record_hello(&db).await;
+        fake.state().executions.insert(1,FakeExecution{
+            status:"success".into(),output:vec![json!({"secret":"never-read"})],..FakeExecution::default()
+        });
+        let reader=token("user-2",&[WorkflowsRead],Some(&[]));
+        let writer=token("user-1",&[WorkflowsRead],Some(&["write"]));
+        let uri="n8n://execution/1/description";
+        let expected=json!({
+            "@id":"n8n://execution/1",
+            "@type":["http://www.w3.org/ns/prov#Activity","https://veoveo.ai/vocab/WorkflowExecution"],
+            "http://purl.org/dc/terms/references":[{
+                "@id":"n8n://workflow/hello-veoveo","@type":["http://www.w3.org/ns/prov#Entity","https://veoveo.ai/vocab/Workflow"]
+            }]
+        });
+        assert_eq!(read_description(&hub,Some(&reader),uri).await,expected);
+        assert_eq!(read_description(&hub,Some(&writer),uri).await,expected);
+        assert_eq!(fake.state().execution_reads,vec![(1,false),(1,false)]);
+        let workflows=WorkflowStore::new(db.server_store(&server()).await);
+        let tenant=stored_tenant(&veoveo_types::TenantId::parse("tenant-a").unwrap()).unwrap();
+        let name=WorkflowName::parse("hello-veoveo").unwrap();
+        let mut replaced=workflows.workflow(tenant,&name).await.unwrap().unwrap();
+        workflows.forget(tenant,&name).await.unwrap();
+        let without=json!({"@id":"n8n://execution/1","@type":["http://www.w3.org/ns/prov#Activity","https://veoveo.ai/vocab/WorkflowExecution"]});
+        assert_eq!(read_description(&hub,Some(&reader),uri).await,without);
+        // A new native program with the same logical name cannot inherit a
+        // past execution whose native workflow identity is different.
+        replaced.n8n_id=N8nWorkflowId::parse("ReplacementId123").unwrap();
+        workflows.record(tenant,&replaced).await.unwrap();
+        assert_eq!(read_description(&hub,Some(&reader),uri).await,without);
+        assert_eq!(fake.state().execution_reads,vec![(1,false);4]);
+        pool.close().await;
+    }).await.expect("the MCP test exceeded 60 seconds");
+}
+
+#[tokio::test]
+async fn workflow_search_embeds_names_only_and_filters_before_embedding() {
+    tokio::time::timeout(Duration::from_secs(120),async{
+        let harness=support::mesh::harness(&["n8n.workflows.read","embedding.embeddings.create"]).await;
+        let query=json!({"parts":[{"type":"text","text":"hello"}],"types":["https://schema.org/Person"]});
+        let disjoint=harness.mesh.call("n8n","search_knowledge",query).await;
+        assert_eq!(disjoint["result"]["structuredContent"]["hits"],json!([]),"{disjoint}");
+        assert!(harness.embedded_texts.lock().unwrap().is_empty());
+        let result=harness.mesh.call("n8n","search_knowledge",json!({"parts":[{"type":"text","text":"hello"}],"types":["https://veoveo.ai/vocab/Workflow"]})).await;
+        let hits=result["result"]["structuredContent"]["hits"].as_array().unwrap_or_else(||panic!("{result}"));
+        assert_eq!(hits.len(),1);
+        assert_eq!(hits[0]["uri"],format!("n8n://workflow/{}",support::mesh::WORKFLOW));
+        assert_eq!(hits[0]["types"],json!(["http://www.w3.org/ns/prov#Entity","https://veoveo.ai/vocab/Workflow"]));
+        assert_eq!(&*harness.embedded_texts.lock().unwrap(), &["hello",support::mesh::WORKFLOW]);
+    }).await.expect("the MCP test exceeded 120 seconds");
 }

@@ -89,3 +89,21 @@ pub struct ReadExecutions {
 pub struct ReadExecution {
     pub execution: ExecutionId,
 }
+
+#[derive(Debug, Clone)]
+#[veoveo_hub_sdk::resource_read(provider=N8nProvider,address_type=N8nResource,
+    content=veoveo_hub_sdk::ontology::OntologyDescription,template="n8n://workflow/{workflow}/description",
+    address=N8nResource::WorkflowDescription(self.workflow.clone()),
+    parse=|address|match address{N8nResource::WorkflowDescription(workflow)=>Some(Self{workflow:workflow.clone()}),_=>None})]
+pub struct ReadWorkflowDescription {
+    pub workflow: WorkflowName,
+}
+
+#[derive(Debug, Clone)]
+#[veoveo_hub_sdk::resource_read(provider=N8nProvider,address_type=N8nResource,
+    content=veoveo_hub_sdk::ontology::OntologyDescription,template="n8n://execution/{execution_id}/description",
+    address=N8nResource::ExecutionDescription(self.execution.clone()),
+    parse=|address|match address{N8nResource::ExecutionDescription(execution)=>Some(Self{execution:execution.clone()}),_=>None})]
+pub struct ReadExecutionDescription {
+    pub execution: ExecutionId,
+}

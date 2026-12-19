@@ -46,6 +46,40 @@ struct AppliedRow {
 impl TryFrom<AppliedRow> for AppliedWorkflow {
     type Error = StoreError;
     fn try_from(row: AppliedRow) -> Result<Self, Self::Error> {
+        let identity = WorkflowIdentity::try_from(IdentityRow {
+            workflow: row.workflow,
+            n8n_workflow_id: row.n8n_workflow_id,
+            file_sha256: row.file_sha256,
+        })?;
+        Ok(Self {
+            workflow: identity.workflow,
+            n8n_id: identity.n8n_id,
+            digest: identity.digest,
+            version: row.n8n_version_id,
+            runnable: row.runnable,
+            applied: row.applied,
+        })
+    }
+}
+
+/// A native workflow's logical identity and the exact applied version that
+/// was observed. It carries no workflow program or node data.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkflowIdentity {
+    pub workflow: WorkflowName,
+    pub n8n_id: N8nWorkflowId,
+    pub digest: FileDigest,
+}
+
+struct IdentityRow {
+    workflow: String,
+    n8n_workflow_id: String,
+    file_sha256: Vec<u8>,
+}
+
+impl TryFrom<IdentityRow> for WorkflowIdentity {
+    type Error = StoreError;
+    fn try_from(row: IdentityRow) -> Result<Self, StoreError> {
         Ok(Self {
             workflow: WorkflowName::parse(row.workflow)
                 .map_err(|_| StoreError::Corrupt("workflow name"))?,
@@ -56,9 +90,6 @@ impl TryFrom<AppliedRow> for AppliedWorkflow {
                     .try_into()
                     .map_err(|_| StoreError::Corrupt("file digest"))?,
             ),
-            version: row.n8n_version_id,
-            runnable: row.runnable,
-            applied: row.applied,
         })
     }
 }
@@ -108,6 +139,57 @@ impl WorkflowStore {
             return Err(StoreError::TooMany);
         }
         rows.into_iter().map(AppliedWorkflow::try_from).collect()
+    }
+
+    /// A bounded snapshot of the same tenant's applied identities, excluding program data.
+    pub async fn identities(&self, tenant: TenantId) -> Result<Vec<WorkflowIdentity>, StoreError> {
+        let bound = i64::try_from(MAX_WORKFLOWS + 1).expect("a small bound");
+        let rows = sqlx::query_file_as!(
+            IdentityRow,
+            "src/store/workflows/recorded_identities.sql",
+            tenant as TenantId,
+            bound
+        )
+        .fetch_all(self.store.pool())
+        .await?;
+        if rows.len() > MAX_WORKFLOWS {
+            return Err(StoreError::TooMany);
+        }
+        rows.into_iter().map(WorkflowIdentity::try_from).collect()
+    }
+
+    pub async fn identity(
+        &self,
+        tenant: TenantId,
+        name: &WorkflowName,
+    ) -> Result<Option<WorkflowIdentity>, StoreError> {
+        sqlx::query_file_as!(
+            IdentityRow,
+            "src/store/workflows/workflow_identity.sql",
+            tenant as TenantId,
+            name.as_str()
+        )
+        .fetch_optional(self.store.pool())
+        .await?
+        .map(WorkflowIdentity::try_from)
+        .transpose()
+    }
+
+    pub async fn identity_by_n8n_id(
+        &self,
+        tenant: TenantId,
+        id: &N8nWorkflowId,
+    ) -> Result<Option<WorkflowIdentity>, StoreError> {
+        sqlx::query_file_as!(
+            IdentityRow,
+            "src/store/workflows/identity_by_n8n_id.sql",
+            tenant as TenantId,
+            id.as_str()
+        )
+        .fetch_optional(self.store.pool())
+        .await?
+        .map(WorkflowIdentity::try_from)
+        .transpose()
     }
 
     /// Record `applied` for `tenant`, replacing what the workflow's last apply recorded.
