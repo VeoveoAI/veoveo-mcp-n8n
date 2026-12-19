@@ -1,9 +1,9 @@
-//! `veoveo-n8n-computer`'s routes and team checkouts against a fake n8n, a fake Hub MCP
-//! endpoint and a fake Lore command line: `open` clones a team's repository at its runner's
+//! `veoveo-n8n-computer`'s routes and workflow repository checkouts against a fake n8n, a fake Hub MCP
+//! endpoint and a fake Lore command line: `open` clones a workflow repository at its runner's
 //! tracked branch once and applies its workflows as tagged drafts, then redirects to the
-//! workflow; a change saved in n8n and a new workflow under the team's tag are written back
-//! to the team's files in the server's file form; a team whose runner names no tracked
-//! branch, or a repository no team serves, opens nothing; `teams` lists the teams; the
+//! workflow; a change saved in n8n and a new workflow under the linked repository's tag are written back
+//! to the linked repository's files in the server's file form; a workflow repository whose runner names no tracked
+//! branch, or a repository no linked repository serves, opens nothing; `repositories` lists the linked repositories; the
 //! editor reaches n8n without the mount as its owner, and its answers set no cookie; the
 //! bridge admits only the Computer's token and calls the Hub with the Computer's own
 //! credential, and lists the tools the Hub lists to the owner by their Hub names; the
@@ -60,8 +60,9 @@ use veoveo_mcp_n8n::{
 
 const API_KEY: &str = "computer-api-key";
 const PLACEHOLDER: &str = "computer-hub-reference-placeholder";
-const MARKETING: &str = "0123456789abcdef0123456789abcdef";
-const SALES: &str = "fedcba9876543210fedcba9876543210";
+const INVOICE_REPOSITORY: &str = "0123456789abcdef0123456789abcdef";
+const EVENT_REPOSITORY: &str = "fedcba9876543210fedcba9876543210";
+const NUMERIC_REPOSITORY: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const TRACKED: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const PATH: &str = "/computer/c/019a5b30-0000-7000-8000-000000000001/apps/n8n/";
 const SESSION: &str = "eyJhbGciOiJIUzI1NiJ9.eyJpZCI6Im93bmVyIiwiZXhwIjoyMDAwMDAwMDAwfQ.c2ln";
@@ -326,7 +327,7 @@ async fn fake_provider() -> (Url, ModelCalls) {
 // ----------------------------------------------------------------- fake Hub --
 
 /// The Hub's MCP endpoint as the Computer's owner sees it: two runners of the n8n
-/// repository, `marketing`, which names its tracked branch, and `sales`, which does not,
+/// repository, `invoice-intake`, which names its tracked branch, and `event-sync`, which does not,
 /// beside another server's resource; and two tools, beside a name no bridged call can
 /// name.
 #[derive(Clone, Default)]
@@ -363,9 +364,10 @@ impl ServerHandler for FakeHub {
     ) -> Result<ListResourcesResult, ErrorData> {
         let resource = |uri: &str| Resource::new(uri, "status");
         Ok(ListResourcesResult::with_all_items(vec![
-            resource("n8n://marketing/status"),
-            resource("n8n://marketing/workflows"),
-            resource("n8n://sales/status"),
+            resource("n8n://invoice-intake/status"),
+            resource("n8n://invoice-intake/workflows"),
+            resource("n8n://event-sync/status"),
+            resource("n8n://7/status"),
             resource("time://clock/current"),
         ]))
     }
@@ -375,8 +377,9 @@ impl ServerHandler for FakeHub {
         _: RequestContext<RoleServer>,
     ) -> Result<ReadResourceResponse, ErrorData> {
         let body = match request.uri.as_str() {
-            "n8n://marketing/status" => status(MARKETING, Some(TRACKED)),
-            "n8n://sales/status" => status(SALES, None),
+            "n8n://invoice-intake/status" => status(INVOICE_REPOSITORY, Some(TRACKED)),
+            "n8n://event-sync/status" => status(EVENT_REPOSITORY, None),
+            "n8n://7/status" => status(NUMERIC_REPOSITORY, Some(TRACKED)),
             other => return Err(ErrorData::invalid_params(format!("no {other}"), None)),
         };
         Ok(ReadResourceResult::new(vec![
@@ -400,7 +403,11 @@ impl ServerHandler for FakeHub {
                 "Resolves a time expression",
                 schema.clone(),
             ),
-            Tool::new("n8n__run", "Runs a team's workflow", schema.clone()),
+            Tool::new(
+                "n8n__run",
+                "Runs a linked repository's workflow",
+                schema.clone(),
+            ),
             Tool::new("unprefixed", "Not a tool through the Hub", schema),
         ]))
     }
@@ -447,12 +454,12 @@ async fn fake_hub() -> (Url, FakeHub) {
 // ---------------------------------------------------------------- fake Lore --
 
 /// A Lore command line that records its arguments and, for a clone, makes the checkout
-/// with the team template's workflow in it.
+/// with the workflow repository template's workflow in it.
 fn fake_lore(directory: &Path) -> (PathBuf, PathBuf) {
     let program = directory.join("lore");
     let log = directory.join("lore.log");
     let template = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../templates/team/workflows/hello-run.json")
+        .join("../../templates/workflow-repository/workflows/hello-run.json")
         .canonicalize()
         .unwrap();
     std::fs::write(
@@ -575,7 +582,7 @@ impl Fixture {
 
     fn file(&self, name: &str) -> Value {
         serde_json::from_slice(
-            &std::fs::read(self.home.join("n8n/marketing/workflows").join(name)).unwrap(),
+            &std::fs::read(self.home.join("n8n/invoice-intake/workflows").join(name)).unwrap(),
         )
         .unwrap()
     }
@@ -593,25 +600,25 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn open_clones_a_team_once_applies_drafts_and_writes_back_what_is_saved() {
+async fn open_clones_a_linked_repository_once_applies_drafts_and_writes_back_what_is_saved() {
     let fixture = fixture().await;
-    let open = format!("/apps/n8n/open?repository={MARKETING}&workflow=hello-run");
+    let open = format!("/apps/n8n/open?repository={INVOICE_REPOSITORY}&workflow=hello-run");
     let (status, headers, body) = fixture.get(&open).await;
     assert_eq!(status, StatusCode::SEE_OTHER, "{body}");
     let applied = fixture.workflow_named("Hello Run");
     let id = applied["id"].as_str().unwrap().to_owned();
     assert_eq!(headers[header::LOCATION], format!("{PATH}workflow/{id}"));
-    // Cloned at the tracked branch, as the owner; applied as a draft under the team's tag.
+    // Cloned at the tracked branch, as the owner; applied as a draft under the linked repository's tag.
     assert_eq!(
         std::fs::read_to_string(&fixture.lore_log).unwrap(),
         format!(
-            "clone grpcs://lore.example:41337/{MARKETING} {} --branch {TRACKED} --non-interactive\n",
-            fixture.home.join("n8n/marketing").display()
+            "clone grpcs://lore.example:41337/{INVOICE_REPOSITORY} {} --branch {TRACKED} --non-interactive\n",
+            fixture.home.join("n8n/invoice-intake").display()
         )
     );
     assert_eq!(
         applied["tags"],
-        json!([{"id": "tag1", "name": "veoveo:marketing"}])
+        json!([{"id": "tag1", "name": "veoveo:invoice-intake"}])
     );
     assert_eq!(applied["activeVersionId"], Value::Null);
     assert_eq!(fixture.n8n.lock().unwrap().publishes, 0);
@@ -640,7 +647,7 @@ async fn open_clones_a_team_once_applies_drafts_and_writes_back_what_is_saved() 
             "id": "wfnew00000000001", "name": "Invoice Intake (v2)", "nodes": [], "connections": {},
             "settings": {}, "versionId": uuid::Uuid::from_u128(1000).to_string(),
             "activeVersionId": null, "isArchived": false,
-            "tags": [{"id": "tag1", "name": "veoveo:marketing"}]
+            "tags": [{"id": "tag1", "name": "veoveo:invoice-intake"}]
         });
         state
             .workflows
@@ -658,26 +665,26 @@ async fn open_clones_a_team_once_applies_drafts_and_writes_back_what_is_saved() 
     );
     // Nothing changed since: nothing is written, and an apply keeps the drafts.
     assert_eq!(fixture.checkouts.write_back_all().await.unwrap(), 0);
-    let applied = fixture.checkouts.apply("marketing").await.unwrap();
+    let applied = fixture.checkouts.apply("invoice-intake").await.unwrap();
     assert_eq!(applied.len(), 2);
     assert_eq!(
         fixture.workflow_named("Hello Run")["versionId"],
         uuid::Uuid::from_u128(999).to_string()
     );
 
-    // Without a workflow, open shows the team's workflows.
+    // Without a workflow, open shows the linked repository's workflows.
     let (status, headers, _) = fixture
-        .get(&format!("/apps/n8n/open?repository={MARKETING}"))
+        .get(&format!("/apps/n8n/open?repository={INVOICE_REPOSITORY}"))
         .await;
     assert_eq!(status, StatusCode::SEE_OTHER);
     assert_eq!(headers[header::LOCATION], format!("{PATH}home/workflows"));
 }
 
 #[tokio::test]
-async fn open_refuses_what_it_cannot_check_out_and_teams_lists_them() {
+async fn open_refuses_unavailable_repositories_and_lists_accessible_links() {
     let fixture = fixture().await;
     let (status, _, body) = fixture
-        .get(&format!("/apps/n8n/open?repository={SALES}"))
+        .get(&format!("/apps/n8n/open?repository={EVENT_REPOSITORY}"))
         .await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(body.contains("names no tracked branch"), "{body}");
@@ -689,7 +696,7 @@ async fn open_refuses_what_it_cannot_check_out_and_teams_lists_them() {
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     let (status, _, body) = fixture
         .get(&format!(
-            "/apps/n8n/open?repository={MARKETING}&workflow=missing"
+            "/apps/n8n/open?repository={INVOICE_REPOSITORY}&workflow=missing"
         ))
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
@@ -702,14 +709,18 @@ async fn open_refuses_what_it_cannot_check_out_and_teams_lists_them() {
                 == 1
     );
 
-    let (status, _, body) = fixture.get("/apps/n8n/teams").await;
+    let (status, _, body) = fixture.get("/apps/n8n/repositories").await;
     assert_eq!(status, StatusCode::OK);
     for expected in [
-        "marketing",
-        MARKETING,
-        "sales",
-        SALES,
-        &format!("{PATH}open?repository={SALES}"),
+        "Your workflow repositories",
+        "<th>Link</th>",
+        "<td>7</td>",
+        NUMERIC_REPOSITORY,
+        "invoice-intake",
+        INVOICE_REPOSITORY,
+        "event-sync",
+        EVENT_REPOSITORY,
+        &format!("{PATH}open?repository={EVENT_REPOSITORY}"),
     ] {
         assert!(body.contains(expected), "{expected}: {body}");
     }
@@ -784,7 +795,7 @@ async fn the_bridge_lists_the_owner_s_tools_by_their_hub_names() {
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
         json!({"tools": [
-            {"name": "n8n__run", "description": "Runs a team's workflow"},
+            {"name": "n8n__run", "description": "Runs a linked repository's workflow"},
             {"name": "time__resolve_time", "description": "Resolves a time expression"},
         ]})
     );

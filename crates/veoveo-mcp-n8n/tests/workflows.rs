@@ -1,13 +1,13 @@
 //! Against a real n8n: the server starts n8n on a migrated database as one of its logins,
 //! which has no CREATE privilege on the database, takes its API key, reads n8n's version,
-//! imports a credential, then applies a team's `workflows/` by file name: creates and
+//! imports a credential, then applies a linked repository's `workflows/` by file name: creates and
 //! publishes, keeps, updates, replaces a version saved in n8n and archives a removed file;
 //! after a restart it reuses its key; on a new sandbox's empty disk it starts with the key
 //! the database keeps, a new owner password and a newly minted API key; it applies the
-//! team template's examples and the tests' team's workflows with the Veoveo nodes and,
-//! since the team names no node types under a repository that admits all, every node type
+//! workflow repository template's examples and the test workflow repository's workflows with the Veoveo nodes and,
+//! since the linked repository names no node types under a repository that admits all, every node type
 //! n8n ships: its HTTP Request calls a loopback listener with the bearer credential the
-//! team imports, whose type the repository admits without naming it; and it runs
+//! workflow repository imports, whose type the repository admits without naming it; and it runs
 //! `hello-run` as an MCP Task through the SDK's in-process mesh, whose Veoveo Result
 //! completes it and whose execution is recorded as the Task caller's. The n8n program is
 //! `VEOVEO_N8N_PROGRAM`, or `n8n` on `PATH`; the test also needs the PostgreSQL 19 server
@@ -46,19 +46,23 @@ use veoveo_store::ServerSchema;
 use veoveo_task::{Instance as ProcessInstance, TaskRuntime};
 
 const REPOSITORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-/// The tests' team, whose instance the parent's `n8n/admitted.toml` admits: it names no
+/// The test workflow repository, whose instance the parent's `n8n/admitted.toml` admits: it names no
 /// node types and imports a header and a bearer credential.
-const TEAM: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/team");
+const WORKFLOW_REPOSITORY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/tests/fixtures/workflow-repository"
+);
 const CREDENTIAL: &str = "veoveoHeader001";
 
 fn name(value: &str) -> WorkflowName {
     WorkflowName::parse(value).unwrap()
 }
 
-/// The team template's example webhook workflow, with its greeting replaced by
+/// The workflow repository template's example webhook workflow, with its greeting replaced by
 /// `greeting`.
 fn hello(greeting: &str) -> WorkflowFile {
-    let path = PathBuf::from(REPOSITORY).join("templates/team/workflows/hello-veoveo.json");
+    let path =
+        PathBuf::from(REPOSITORY).join("templates/workflow-repository/workflows/hello-veoveo.json");
     let mut body: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
     body["nodes"][1]["parameters"]["assignments"]["assignments"][0]["value"] = json!(greeting);
     WorkflowFile::parse(
@@ -120,7 +124,7 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         let schema = ServerSchema::new(&server()).unwrap();
         let admitted = Admitted::load(&PathBuf::from(REPOSITORY).join("n8n/admitted.toml")).unwrap();
         let instance =
-            Instance::load(&PathBuf::from(TEAM).join("n8n/instance.toml"), &admitted).unwrap();
+            Instance::load(&PathBuf::from(WORKFLOW_REPOSITORY).join("n8n/instance.toml"), &admitted).unwrap();
         let credentials = instance.credentials.clone();
         let directory = tempfile::tempdir().unwrap();
         let state = StateDirectory::prepare(directory.path().join("state/n8n")).unwrap();
@@ -248,7 +252,7 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         let store = WorkflowStore::new(login.clone());
         let client = n8n.client().clone();
 
-        // The team's file is created and published, and its webhook runs.
+        // The linked repository's file is created and published, and its webhook runs.
         let first = hello("Hello from Veoveo");
         let applied = workflows::apply(&client, &store, tenant, std::slice::from_ref(&first))
             .await
@@ -279,7 +283,7 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         assert_ne!(updated.version, recorded.version);
         assert_eq!(call_hello().await["greeting"], "Hello again");
 
-        // A version saved in n8n since is replaced by the team's file.
+        // A version saved in n8n since is replaced by the linked repository's file.
         client
             .update_workflow(&updated.n8n_id, &hello("Edited in n8n").body)
             .await
@@ -301,7 +305,7 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         n8n.stop(STOP_GRACE).await;
 
         // A restart reads n8n's key from the database, gives the owner a new password,
-        // which n8n applies, reuses the kept API key and keeps what the team's file
+        // which n8n applies, reuses the kept API key and keeps what the linked repository's file
         // already applied.
         let (kept, origin) = keys.encryption_key(tenant).await.unwrap();
         assert_eq!(origin, KeyOrigin::Kept);
@@ -359,12 +363,12 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         assert_eq!(decided(&applied), ["keep"]);
         assert_eq!(call_hello().await["greeting"], "Hello from Veoveo");
 
-        // The template's examples and the tests' team's workflows apply with the Veoveo
+        // The template's examples and the test workflow repository's workflows apply with the Veoveo
         // nodes n8n loaded.
         let mut branch =
-            workflows::read_directory(&PathBuf::from(REPOSITORY).join("templates/team/workflows"))
+            workflows::read_directory(&PathBuf::from(REPOSITORY).join("templates/workflow-repository/workflows"))
                 .unwrap();
-        branch.extend(workflows::read_directory(&PathBuf::from(TEAM).join("workflows")).unwrap());
+        branch.extend(workflows::read_directory(&PathBuf::from(WORKFLOW_REPOSITORY).join("workflows")).unwrap());
         let applied = workflows::apply(&client, &store, tenant, &branch).await.unwrap();
         let decisions: BTreeSet<_> = applied
             .iter()
@@ -377,8 +381,8 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         assert!(hello_run.runnable);
         assert!(client.workflow(&hello_run.n8n_id).await.unwrap().unwrap().is_active());
 
-        // n8n loaded its HTTP Request node, which the team never named, and the node calls
-        // with the team's bearer credential, whose token is the provider's placeholder.
+        // n8n loaded its HTTP Request node, which the linked repository never named, and the node calls
+        // with the linked repository's bearer credential, whose token is the provider's placeholder.
         let echo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let echo_port = echo.local_addr().unwrap().port();
         let echoing = tokio::spawn(async move {
@@ -400,7 +404,7 @@ async fn n8n_runs_on_the_servers_login_and_applies_workflows_by_file_name() {
         .await;
         assert_eq!(
             answered["authorization"],
-            "Bearer placeholder-for-TEAM_BEARER_TOKEN",
+            "Bearer placeholder-for-WORKFLOW_BEARER_TOKEN",
             "{answered}"
         );
         echoing.abort();

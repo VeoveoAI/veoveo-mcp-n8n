@@ -68,7 +68,8 @@ fn server_config() -> ServerConfig {
 }
 
 /// What the server is and which skills say how to use it.
-const INSTRUCTIONS: &str = "A team's n8n workflows, each team at its own link: \
+const INSTRUCTIONS: &str = "Runs n8n workflows from linked Lore repositories. Discover the link names \
+     in the Hub's catalog. Reach each runner as \
      `n8n__{link}__run` and `n8n://{link}/…`, with the overview App at ui://n8n/overview. \
      Its skills say how: skill://n8n/author-a-workflow/SKILL.md and \
      skill://n8n/run-a-workflow/SKILL.md.";

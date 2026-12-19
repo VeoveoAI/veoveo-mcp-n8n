@@ -1,9 +1,9 @@
 #!/bin/sh
 # Builds this branch, then replaces itself with the server, which starts n8n as its child.
 # The Hub runs it once per link of the branch, from the branch's checkout, with the linked
-# team repository cloned at /sandbox/link, and supplies the server's deployment, Hub and
-# registration settings in the environment. The team's workflows and instance come from
-# the link; what a team may use, the Veoveo nodes and the overview App from this branch.
+# workflow repository cloned at /sandbox/link, and supplies the server's deployment, Hub and
+# registration settings in the environment. The linked repository's workflows and instance come from
+# the link; what a workflow repository may use, the Veoveo nodes and the overview App from this branch.
 set -e
 cargo build --locked --release --bin veoveo-mcp-n8n
 export VEOVEO_KEY_DIRECTORY=/sandbox/state/keys

@@ -80,7 +80,7 @@ impl JsonSchema for FileDigest {
     }
 }
 
-/// One workflow of the team, as the listing shows it.
+/// One workflow of the linked repository, as the listing shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[derive(veoveo_hub_sdk::SingleOutput)]

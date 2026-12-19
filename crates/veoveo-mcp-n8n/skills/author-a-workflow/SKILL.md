@@ -1,12 +1,12 @@
 ---
 name: author-a-workflow
-description: Write or change a team's n8n workflow as a file in the team's Lore repository, with the Veoveo Trigger, Tool and Result nodes, admitted node types and credentials as provider placeholders, drafting it in the person's own n8n before pushing it to the team's runner. Use when a person asks to build, fix or automate something with n8n.
+description: Write or change an n8n workflow as a file in a linked Lore repository, with the Veoveo Trigger, Tool and Result nodes, admitted node types and credentials as provider placeholders, drafting it in the person's own n8n before pushing it to the linked repository's runner. Use when a person asks to build, fix or automate something with n8n.
 ---
 
 # Author a workflow
 
-A team's workflows live in its Lore repository as files, `workflows/{name}.json`, in the
-form n8n exports a workflow. The team's runner applies them to its own n8n at each start,
+Workflow source lives in a linked Lore repository as files, `workflows/{name}.json`, in the
+form n8n exports a workflow. The runner applies them to its own n8n at each start,
 after every push to the branch it tracks. Lore owns the source: nothing edited in a
 runner's n8n survives the next apply.
 
@@ -20,7 +20,7 @@ runner's n8n survives the next apply.
 - Each node keeps a stable `id`; a webhook or Veoveo Trigger keeps a stable `webhookId`.
 
 `references/hello-run.json` is a runnable workflow and `references/hello-veoveo.json` a
-public webhook, both from the team template.
+public webhook, both from the workflow repository template.
 
 ## A runnable workflow
 
@@ -57,7 +57,7 @@ a public webhook or a schedule started belongs to no run and calls no tool.
 
 ## Node types and credentials
 
-- The n8n repository's `n8n/admitted.toml` admits node and credential types; a team's
+- The n8n repository's `n8n/admitted.toml` admits node and credential types; a linked repository's
   `n8n/instance.toml` may narrow them with `nodes`. The command, SSH, Git, local-file and
   MCP nodes are refused whatever it says. A workflow using another type makes the runner
   refuse to start, and says which.
@@ -70,11 +70,11 @@ a public webhook or a schedule started belongs to no run and calls no tool.
 
 ## Draft, then push
 
-1. Open the team in the person's own n8n: `/apps/n8n/open?repository={id}&workflow={name}`
-   in their Computer clones the team's repository at its tracked branch into
-   `~/n8n/{team}` and opens the workflow in the editor.
-2. Workflows there are drafts: never published, so their triggers run only in the team's
-   runner. Every save is written back to `~/n8n/{team}/workflows/{name}.json`; a new
-   workflow with the team's tag gets a new file.
+1. Open the linked repository in the person's own n8n: `/apps/n8n/open?repository={id}&workflow={name}`
+   in their Computer clones the linked repository at its tracked branch into
+   `~/n8n/{link}` and opens the workflow in the editor.
+2. Workflows there are drafts: never published, so their triggers run only in the linked repository's
+   runner. Every save is written back to `~/n8n/{link}/workflows/{name}.json`; a new
+   workflow with the linked repository's tag gets a new file.
 3. Commit and push the checkout with Lore. The runner applies the push; read its
    `n8n://{link}/status` to confirm what it applied (skill `run-a-workflow`).

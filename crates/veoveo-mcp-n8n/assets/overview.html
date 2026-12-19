@@ -47,7 +47,7 @@ h2 { font-size: 14px; margin: 0; font-weight: 600; }
 h3 { font-size: 12px; margin: 12px 0 6px; font-weight: 600; color: var(--fg-soft); text-transform: uppercase; letter-spacing: .04em; }
 .spacer { flex: 1; }
 section { background: var(--bg-soft); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; min-width: 0; }
-.team-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.repository-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
 .subtle { color: var(--fg-soft); font-size: 12px; }
 .mono { font-family: var(--mono); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
@@ -86,7 +86,7 @@ p { margin: 6px 0 0; }
 <main>
   <header>
     <h1>n8n</h1>
-    <span class="subtle" id="summary">Finding your teams</span>
+    <span class="subtle" id="summary">Finding your workflow repositories</span>
     <span class="spacer"></span>
     <button type="button" class="link" id="refresh">Refresh</button>
     <button type="button" id="mode" hidden></button>
@@ -96,12 +96,12 @@ p { margin: 6px 0 0; }
     <h2 id="attention-title">Needs attention</h2>
     <ul id="attention-list"></ul>
   </section>
-  <div id="teams" style="display: grid; gap: 12px;"></div>
+  <div id="repositories" style="display: grid; gap: 12px;"></div>
 </main>
 <script>
 "use strict";
 (() => {
-  /* Each team is a link of the n8n repository, served by its own runner. Its resources are
+  /* Each workflow repository is reached through a link, served by its own runner. Its resources are
      n8n://{link}/…, its run tool {link}__run. A server that is no runner names none. */
   const APP_INFO = { name: "n8n-overview", version: "1.0.0" };
   const APPS_PROTOCOL = "2026-01-26";
@@ -120,7 +120,7 @@ p { margin: 6px 0 0; }
 
   const root = document.documentElement;
   const $ = (id) => document.getElementById(id);
-  const state = { context: {}, teams: [], initialized: false, tornDown: false, generation: 0 };
+  const state = { context: {}, repositories: [], initialized: false, tornDown: false, generation: 0 };
 
   /* ---------------------------------------------------------------- bridge -- */
 
@@ -340,9 +340,9 @@ p { margin: 6px 0 0; }
     return "warn";
   }
 
-  /* --------------------------------------------------------------- teams -- */
+  /* --------------------------------------------------------------- links -- */
 
-  function team(link) {
+  function linkedRepository(link) {
     const base = link ? `n8n://${link}/` : "n8n://";
     return {
       link,
@@ -360,9 +360,9 @@ p { margin: 6px 0 0; }
     };
   }
 
-  /* The teams the person reaches: each runner's status, as the host lists the App's own
+  /* The links the person reaches: each runner's status, as the host lists the App's own
      server's resources for them. */
-  async function findTeams() {
+  async function findRepositories() {
     const links = new Set();
     let cursor;
     for (let page = 0; page < LIST_PAGES; page += 1) {
@@ -374,7 +374,7 @@ p { margin: 6px 0 0; }
       cursor = listed && typeof listed.nextCursor === "string" ? listed.nextCursor : undefined;
       if (!cursor) break;
     }
-    return [...links].sort().map(team);
+    return [...links].sort().map(linkedRepository);
   }
 
   async function load(entry) {
@@ -400,26 +400,26 @@ p { margin: 6px 0 0; }
   async function refreshAll() {
     const generation = ++state.generation;
     showError($("view-error"), "");
-    $("summary").textContent = "Finding your teams";
-    let teams;
+    $("summary").textContent = "Finding your workflow repositories";
+    let repositories;
     try {
-      teams = await findTeams();
+      repositories = await findRepositories();
     } catch (error) {
       if (generation !== state.generation) return;
       $("summary").textContent = "";
       showError($("view-error"), error && error.code === METHOD_NOT_FOUND
-        ? "This host does not list the server's resources to its Apps, so the overview cannot find your teams."
-        : `Your teams could not be listed: ${describe(error)}`);
+        ? "This host does not list the server's resources to its Apps, so the overview cannot find your workflow repositories."
+        : `Your workflow repositories could not be listed: ${describe(error)}`);
       return;
     }
     if (generation !== state.generation) return;
-    for (const old of state.teams) if (old.task) clearTimeout(old.task.timer);
-    state.teams = teams;
-    $("summary").textContent = teams.length
-      ? `${teams.length} team${teams.length === 1 ? "" : "s"}`
-      : "No team of the n8n repository is open to you.";
+    for (const old of state.repositories) if (old.task) clearTimeout(old.task.timer);
+    state.repositories = repositories;
+    $("summary").textContent = repositories.length
+      ? `${repositories.length} workflow ${repositories.length === 1 ? "repository" : "repositories"}`
+      : "No linked workflow repository is open to you.";
     render();
-    await bounded(teams.map((entry) => async () => {
+    await bounded(repositories.map((entry) => async () => {
       try {
         await load(entry);
       } catch (error) {
@@ -448,7 +448,7 @@ p { margin: 6px 0 0; }
 
   function attention() {
     const items = [];
-    for (const entry of state.teams) {
+    for (const entry of state.repositories) {
       if (entry.error) {
         items.push([entry.name, `could not be read: ${entry.error}`]);
         continue;
@@ -474,12 +474,12 @@ p { margin: 6px 0 0; }
 
   function render() {
     attention();
-    $("teams").replaceChildren(...state.teams.map(renderTeam));
+    $("repositories").replaceChildren(...state.repositories.map(renderRepository));
   }
 
-  function renderTeam(entry) {
+  function renderRepository(entry) {
     const section = element("section");
-    const head = element("div", null, "team-head");
+    const head = element("div", null, "repository-head");
     head.append(element("h2", entry.name));
     const status = entry.status;
     if (status) {
@@ -489,7 +489,7 @@ p { margin: 6px 0 0; }
     }
     section.append(head);
     if (entry.error) {
-      section.append(element("p", `This team could not be read: ${entry.error}`, "error"));
+      section.append(element("p", `This runner could not be read: ${entry.error}`, "error"));
       return section;
     }
     if (!status) {
@@ -505,7 +505,7 @@ p { margin: 6px 0 0; }
     const wrap = element("div", null, "scroll");
     wrap.append(element("h3", "Workflows"));
     if (!entry.workflows.length) {
-      wrap.append(element("p", "This team's repository applies no workflow.", "note"));
+      wrap.append(element("p", "This runner applies no workflow.", "note"));
       return wrap;
     }
     const table = element("table");
@@ -552,7 +552,7 @@ p { margin: 6px 0 0; }
     wrap.append(element("h3", "Recent executions"));
     const shown = entry.recent.slice(0, SHOWN_EXECUTIONS);
     if (!shown.length) {
-      wrap.append(element("p", "n8n holds no execution of this team's workflows.", "note"));
+      wrap.append(element("p", "n8n holds no execution of this link's workflows.", "note"));
       return wrap;
     }
     const table = element("table");
@@ -830,7 +830,7 @@ p { margin: 6px 0 0; }
       url = new URL(entry.status.editUrl);
       url.searchParams.set("workflow", workflow);
     } catch {
-      showError($("view-error"), "This team names no place to edit it in your Computer.");
+      showError($("view-error"), "This link names no place to edit workflows in your Computer.");
       return;
     }
     try {
@@ -845,7 +845,7 @@ p { margin: 6px 0 0; }
   function teardown() {
     if (state.tornDown) return;
     state.tornDown = true;
-    for (const entry of state.teams) if (entry.task) clearTimeout(entry.task.timer);
+    for (const entry of state.repositories) if (entry.task) clearTimeout(entry.task.timer);
     sizes.disconnect();
     for (const call of pending.values()) clearTimeout(call.timer);
     pending.clear();

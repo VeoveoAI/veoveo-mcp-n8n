@@ -1,0 +1,6 @@
+# The installation provider profiles this workflow repository requests.
+# The sample workflows need none.
+# If a workflow uses n8n's AI nodes, the installation may grant the model
+# endpoint profile to this repository. For example, opt in with:
+# providers: [vv-factory-model]
+providers: []

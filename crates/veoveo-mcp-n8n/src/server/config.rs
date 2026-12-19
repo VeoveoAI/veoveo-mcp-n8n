@@ -56,7 +56,7 @@ pub(super) struct Args {
         value_parser = parse_allowed_host
     )]
     pub allowed_hosts: Vec<String>,
-    /// The team's workflows, one JSON file each, from the linked repository the Hub
+    /// The linked repository's workflows, one JSON file each, from the linked repository the Hub
     /// clones at `/sandbox/link`. A missing folder holds no workflow.
     #[arg(
         long,
@@ -64,7 +64,7 @@ pub(super) struct Args {
         default_value = "/sandbox/link/workflows"
     )]
     pub workflows: PathBuf,
-    /// The team's tenant, node types and credential map.
+    /// The linked repository's tenant, node types and credential map.
     #[arg(
         long,
         env = "VEOVEO_N8N_INSTANCE",
@@ -75,7 +75,7 @@ pub(super) struct Args {
     /// gives a runner; `n8n://status` names it, so a person's Computer clones that branch.
     #[arg(long, env = "VEOVEO_TRACKED_BRANCH")]
     pub tracked_branch: Option<String>,
-    /// The node and credential types any team may use, from this repository's checkout.
+    /// The node and credential types any workflow repository may use, from this repository's checkout.
     #[arg(long, env = "VEOVEO_N8N_ADMITTED", default_value = "n8n/admitted.toml")]
     pub admitted: PathBuf,
     /// What the server keeps for n8n: the owner's password, the encryption key, the API

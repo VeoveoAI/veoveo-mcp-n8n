@@ -1,4 +1,4 @@
-# The tests' team: the tenant the tests' callers belong to. It names no node types, so it
+# The test workflow repository: the tenant the tests' callers belong to. It names no node types, so it
 # uses every one the n8n repository admits, and imports a header and a bearer credential,
 # whose types the repository admits without naming them.
 tenant = "tenant-a"
@@ -11,7 +11,7 @@ data = { name = "Authorization" }
 secrets = { value = "EXAMPLE_TOKEN" }
 
 [[credentials]]
-id = "teamBearer00001"
-name = "Team bearer"
+id = "flowBearer00001"
+name = "Workflow bearer"
 type = "httpBearerAuth"
-secrets = { token = "TEAM_BEARER_TOKEN" }
+secrets = { token = "WORKFLOW_BEARER_TOKEN" }

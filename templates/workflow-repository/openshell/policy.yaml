@@ -1,4 +1,4 @@
-# Network rules this team adds to its runner's policy, under the same limits as a
+# Network rules this workflow repository adds to its runner's policy, under the same limits as a
 # branch's. A rule names n8n's program by its path in the n8n repository's image,
 # /usr/local/bin/node, never a glob, and never a program under /sandbox/link, where this
 # repository is cloned: the Hub refuses a rule whose binary path or glob could match a

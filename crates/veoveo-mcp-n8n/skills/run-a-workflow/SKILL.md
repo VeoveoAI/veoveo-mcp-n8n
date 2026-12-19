@@ -1,17 +1,18 @@
 ---
 name: run-a-workflow
-description: Find a team's n8n workflows, run one that starts with the Veoveo Trigger as a Task, read its execution, and retry or stop executions. Use when a person asks to run an automation or check how one went.
+description: Find a linked repository's n8n workflows, run one that starts with the Veoveo Trigger as a Task, read its execution, and retry or stop executions. Use when a person asks to run an automation or check how one went.
 ---
 
 # Run a workflow
 
-Each team has its own n8n, its runner's, reached through the Hub by the team's link: its
-tools are `n8n__{link}__{tool}` and its resources `n8n://{link}/…`, where `{link}` names
-the team. The overview App, `ui://n8n/overview`, shows every team the person reaches.
+Each top-level link to a workflow repository has its own n8n runner. Its tools are
+`n8n__{link}__{tool}` and its resources `n8n://{link}/…`, where `{link}` is the link
+name chosen by the user. The overview App, `ui://n8n/overview`, shows every link
+the person reaches.
 
 ## Find it
 
-- `n8n://{link}/workflows` pages the team's workflows: name, whether it is runnable and
+- `n8n://{link}/workflows` pages the linked repository's workflows: name, whether it is runnable and
   active, and the applied file's digest. A workflow is runnable when it starts with the
   Veoveo Trigger.
 - `n8n://{link}/workflow/{workflow}` holds its JSON as applied, including the Veoveo
@@ -24,7 +25,7 @@ the team. The overview App, `ui://n8n/overview`, shows every team the person rea
 
 1. Draft the input from the Veoveo Trigger's `inputSchema`.
 2. Call `n8n__{link}__run` with the workflow and its input, as a Task (call it with Task
-   support). The run acts on outside services with the team's credentials.
+   support). The run acts on outside services with the linked repository's credentials.
 3. The finished Task returns the execution, its address and the JSON of the Veoveo
    Result's items. A failed execution fails the Task with n8n's error; a run past 24 hours
    is stopped.

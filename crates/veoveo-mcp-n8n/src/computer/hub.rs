@@ -1,23 +1,23 @@
-//! The teams the person reaches, as the Hub lists them to the owner's MCP client: each
+//! The links the person reaches, as the Hub lists them to the owner's MCP client: each
 //! runner of the n8n repository's links serves `n8n://{link}/status`, which names the
-//! team's repository, its tracked branch and whether the person writes it.
+//! linked repository, its tracked branch and whether the person writes it.
 use anyhow::{Context, Result};
 use rmcp::model::ResourceContents;
-use veoveo_hub_sdk::client::HubClient;
+use veoveo_hub_sdk::{client::HubClient, hub::LinkName};
 use veoveo_types::ResourceUri;
 
 use crate::contract::StatusView;
 
-/// One team: its link and what its runner's status names.
+/// One linked repository and its runner's status.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Team {
-    /// The link's name, which names the team's checkout under `$HOME/n8n`.
+pub struct LinkedRepository {
+    /// The link's name, which names the linked repository's checkout under `$HOME/n8n`.
     pub link: String,
     pub status: StatusView,
 }
 
-impl Team {
-    /// The team's Lore repository.
+impl LinkedRepository {
+    /// The linked Lore repository.
     pub fn repository(&self) -> Option<&str> {
         self.status.repository.as_deref()
     }
@@ -26,23 +26,16 @@ impl Team {
 /// The link of `uri` when it is a runner's status, `n8n://{link}/status`.
 pub fn status_link(uri: &str) -> Option<&str> {
     let link = uri.strip_prefix("n8n://")?.strip_suffix("/status")?;
-    let label = !link.is_empty()
-        && link.len() <= 63
-        && link
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-        && !link.starts_with('-')
-        && !link.ends_with('-');
-    label.then_some(link)
+    LinkName::parse(link).ok().map(|_| link)
 }
 
-/// Every team the person reaches now, by link, with its status.
-pub async fn teams(hub: &HubClient) -> Result<Vec<Team>> {
+/// Every linked repository the person reaches now, with its runner's status.
+pub async fn repositories(hub: &HubClient) -> Result<Vec<LinkedRepository>> {
     let listed = hub
         .resources()
         .await
         .context("listing the Hub's resources")?;
-    let mut teams = Vec::new();
+    let mut repositories = Vec::new();
     for resource in &listed.items {
         let Some(link) = status_link(&resource.uri) else {
             continue;
@@ -63,30 +56,41 @@ pub async fn teams(hub: &HubClient) -> Result<Vec<Team>> {
             .with_context(|| format!("{uri} returned no text"))?;
         let status: StatusView =
             serde_json::from_str(text).with_context(|| format!("{uri} is no n8n status"))?;
-        teams.push(Team {
+        repositories.push(LinkedRepository {
             link: link.to_owned(),
             status,
         });
     }
-    teams.sort_by(|a, b| a.link.cmp(&b.link));
-    Ok(teams)
+    repositories.sort_by(|a, b| a.link.cmp(&b.link));
+    Ok(repositories)
 }
 
 #[cfg(test)]
 mod tests {
     #[test]
-    fn a_runners_status_names_its_link() {
-        assert_eq!(
-            super::status_link("n8n://marketing/status"),
-            Some("marketing")
-        );
+    fn any_valid_link_names_its_runner_status() {
+        for name in [
+            "invoice-intake",
+            "weather-sync",
+            "a",
+            "7",
+            "sensor--sync",
+            &"a".repeat(63),
+        ] {
+            assert_eq!(
+                super::status_link(&format!("n8n://{name}/status")),
+                Some(name)
+            );
+        }
+        let too_long = format!("n8n://{}/status", "a".repeat(64));
+        assert_eq!(super::status_link(&too_long), None);
         for other in [
             "n8n://status",
-            "n8n://marketing/workflows",
+            "n8n://invoice-intake/workflows",
             "n8n://a/b/status",
             "n8n://-x/status",
-            "time://marketing/status",
-            "n8n://Marketing/status",
+            "time://invoice-intake/status",
+            "n8n://Invoice-intake/status",
         ] {
             assert_eq!(super::status_link(other), None, "{other}");
         }

@@ -1,7 +1,7 @@
-//! The teams' checkouts in a person's own Computer, `$HOME/n8n/{team}`, and their
-//! workflows in the person's own n8n. A team's repository is cloned on demand at the
+//! The linked repositories' checkouts in a person's own Computer, `$HOME/n8n/{link}`, and their
+//! workflows in the person's own n8n. A workflow repository is cloned on demand at the
 //! branch its runner tracks, with the Computer's Lore as the person. Its `workflows/` are
-//! applied as drafts, with the server's apply, under the n8n tag `veoveo:{team}`, so its
+//! applied as drafts, with the server's apply, under the n8n tag `veoveo:{link}`, so its
 //! triggers run only in its runner. A change saved in the editor is written back to its
 //! file in the server's file form by polling n8n's public API; nothing is committed or
 //! pushed: that stays with the person and their agent.
@@ -13,7 +13,7 @@ use std::{
 use anyhow::{Context, Result, bail};
 use tokio::sync::Mutex;
 
-use super::{hub::Team, records::TeamRecords};
+use super::{hub::LinkedRepository, records::LinkRecords};
 use crate::{
     contract::WorkflowName,
     n8n::{N8nClient, N8nTag, N8nWorkflowId},
@@ -24,22 +24,22 @@ use crate::{
 /// How long one Lore clone may take.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(600);
 
-/// The teams' checkouts and their workflows in n8n.
+/// The linked repositories' checkouts and their workflows in n8n.
 pub struct Checkouts {
     /// `$HOME/n8n`.
     root: PathBuf,
-    /// Where the records of each team's applied workflows are kept.
+    /// Where the records of each linked repository's applied workflows are kept.
     records: PathBuf,
     lore: PathBuf,
     lore_remote: String,
     n8n: N8nClient,
-    /// One team operation at a time: an apply never meets a write-back.
+    /// One link operation at a time: an apply never meets a write-back.
     busy: Mutex<()>,
 }
 
-/// The n8n tag of `team`'s workflows.
-pub fn tag_name(team: &str) -> String {
-    format!("veoveo:{team}")
+/// The n8n tag of `link`'s workflows.
+pub fn tag_name(link: &str) -> String {
+    format!("veoveo:{link}")
 }
 
 impl Checkouts {
@@ -60,25 +60,25 @@ impl Checkouts {
         }
     }
 
-    /// The team's checkout, `$HOME/n8n/{team}`.
-    pub fn checkout_of(&self, team: &str) -> PathBuf {
-        self.root.join(team)
+    /// The linked repository's checkout, `$HOME/n8n/{link}`.
+    pub fn checkout_of(&self, link: &str) -> PathBuf {
+        self.root.join(link)
     }
 
-    /// Clone the team's repository at its tracked branch, unless its checkout exists.
-    pub async fn checkout(&self, team: &Team) -> Result<PathBuf> {
-        let directory = self.checkout_of(&team.link);
+    /// Clone the linked repository at its tracked branch, unless its checkout exists.
+    pub async fn checkout(&self, linked: &LinkedRepository) -> Result<PathBuf> {
+        let directory = self.checkout_of(&linked.link);
         if directory.join(".lore").exists() {
             return Ok(directory);
         }
-        let repository = team
+        let repository = linked
             .repository()
-            .context("the team's runner names no linked repository")?;
-        let branch = team
+            .context("the runner names no linked repository")?;
+        let branch = linked
             .status
             .tracked_branch
             .as_deref()
-            .context("the team's runner names no tracked branch to check out")?;
+            .context("the runner names no tracked branch to check out")?;
         std::fs::create_dir_all(&self.root)
             .with_context(|| format!("creating {}", self.root.display()))?;
         let remote = format!("{}/{repository}", self.lore_remote.trim_end_matches('/'));
@@ -106,30 +106,30 @@ impl Checkouts {
                 stderr.trim().chars().take(400).collect::<String>()
             );
         }
-        tracing::info!(team = team.link, %repository, %branch, "cloned the team's repository");
+        tracing::info!(link = linked.link, %repository, %branch, "cloned the linked repository");
         Ok(directory)
     }
 
-    /// Write back what was saved in n8n, then apply the team's files as drafts under its
+    /// Write back what was saved in n8n, then apply the linked repository's files as drafts under its
     /// tag. Returns each workflow's n8n ID.
-    pub async fn apply(&self, team: &str) -> Result<Vec<(WorkflowName, N8nWorkflowId)>> {
+    pub async fn apply(&self, link: &str) -> Result<Vec<(WorkflowName, N8nWorkflowId)>> {
         let _busy = self.busy.lock().await;
-        self.write_back_unlocked(team).await?;
-        let directory = self.checkout_of(team);
+        self.write_back_unlocked(link).await?;
+        let directory = self.checkout_of(link);
         let files = workflows::read_directory(&directory.join("workflows"))?;
-        let records = TeamRecords::new(&self.records, team);
+        let records = LinkRecords::new(&self.records, link);
         let decisions = workflows::apply_to(&self.n8n, &records, &files, Activation::Draft)
             .await
-            .with_context(|| format!("applying the team {team}'s workflows"))?;
-        let tag = self.n8n.tag(&tag_name(team)).await?;
+            .with_context(|| format!("applying workflows for link {link}"))?;
+        let tag = self.n8n.tag(&tag_name(link)).await?;
         let applied = records.recorded().await?;
         for workflow in &applied {
             self.n8n.set_tags(&workflow.n8n_id, &[&tag]).await?;
         }
         tracing::info!(
-            team,
+            link,
             decisions = decisions.len(),
-            "applied the team's workflows as drafts"
+            "applied the linked repository's workflows as drafts"
         );
         Ok(applied
             .into_iter()
@@ -137,17 +137,17 @@ impl Checkouts {
             .collect())
     }
 
-    /// Write back every team the Computer applied.
+    /// Write back every link the Computer applied.
     pub async fn write_back_all(&self) -> Result<usize> {
         let mut written = 0;
-        let teams = match std::fs::read_dir(&self.records) {
+        let entries = match std::fs::read_dir(&self.records) {
             Ok(entries) => entries,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
             Err(error) => return Err(error.into()),
         };
-        for entry in teams {
+        for entry in entries {
             let path = entry?.path();
-            let Some(team) = path
+            let Some(link) = path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .and_then(|name| name.strip_suffix(".json"))
@@ -155,20 +155,20 @@ impl Checkouts {
                 continue;
             };
             let _busy = self.busy.lock().await;
-            written += self.write_back_unlocked(team).await?;
+            written += self.write_back_unlocked(link).await?;
         }
         Ok(written)
     }
 
-    /// Write each of the team's workflows saved in n8n since it was applied or written
-    /// back to its file, and each new workflow carrying the team's tag to a new file
+    /// Write each of the linked repository's workflows saved in n8n since it was applied or written
+    /// back to its file, and each new workflow carrying the linked repository's tag to a new file
     /// named after it, then record what the files now hold.
-    async fn write_back_unlocked(&self, team: &str) -> Result<usize> {
-        let records = TeamRecords::new(&self.records, team);
+    async fn write_back_unlocked(&self, link: &str) -> Result<usize> {
+        let records = LinkRecords::new(&self.records, link);
         if !records.exists() {
             return Ok(0);
         }
-        let folder = self.checkout_of(team).join("workflows");
+        let folder = self.checkout_of(link).join("workflows");
         let mut written = 0;
         let recorded = records.recorded().await?;
         for applied in &recorded {
@@ -182,7 +182,7 @@ impl Checkouts {
                 .await?;
             written += 1;
         }
-        let tag = tag_name(team);
+        let tag = tag_name(link);
         for tagged in self.n8n.tagged(&tag).await? {
             if recorded
                 .iter()
@@ -192,17 +192,17 @@ impl Checkouts {
             }
             let Some(workflow) = file_name_of(&tagged.name) else {
                 tracing::warn!(
-                    team,
+                    link,
                     name = tagged.name,
-                    "a workflow of the team has no name a file can carry"
+                    "a workflow of the linked repository has no name a file can carry"
                 );
                 continue;
             };
             if folder.join(workflow.file_name()).exists() {
                 tracing::warn!(
-                    team,
+                    link,
                     file = workflow.file_name(),
-                    "a new workflow of the team names a file that exists"
+                    "a new workflow of the linked repository names a file that exists"
                 );
                 continue;
             }
@@ -215,7 +215,7 @@ impl Checkouts {
 
     async fn write_file(
         &self,
-        records: &TeamRecords,
+        records: &LinkRecords,
         folder: &Path,
         workflow: &WorkflowName,
         n8n_id: &N8nWorkflowId,
@@ -253,9 +253,9 @@ impl Checkouts {
         Ok(())
     }
 
-    /// The tag of `team`, for a caller that names it.
-    pub async fn tag(&self, team: &str) -> Result<N8nTag> {
-        Ok(self.n8n.tag(&tag_name(team)).await?)
+    /// The tag of `link`, for a caller that names it.
+    pub async fn tag(&self, link: &str) -> Result<N8nTag> {
+        Ok(self.n8n.tag(&tag_name(link)).await?)
     }
 }
 
@@ -284,6 +284,6 @@ mod tests {
         );
         assert_eq!(name("hello-run").as_deref(), Some("hello-run"));
         assert_eq!(name("!!!"), None);
-        assert_eq!(super::tag_name("marketing"), "veoveo:marketing");
+        assert_eq!(super::tag_name("invoice-intake"), "veoveo:invoice-intake");
     }
 }

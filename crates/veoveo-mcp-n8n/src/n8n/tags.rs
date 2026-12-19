@@ -1,5 +1,5 @@
 //! n8n's tags and the workflows that carry one, as a person's own Computer keeps each
-//! team's workflows together under a tag of its own.
+//! linked repository's workflows together under a tag of its own.
 use reqwest::Method;
 use serde::Deserialize;
 use serde_json::json;

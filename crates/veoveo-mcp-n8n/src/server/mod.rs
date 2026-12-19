@@ -1,5 +1,5 @@
-//! The hosted process, a runner of one linked team repository: read what the n8n
-//! repository admits and the team's instance and workflows, register with the Hub,
+//! The hosted process, a runner of one linked workflow repository: read what the n8n
+//! repository admits and the linked repository's instance and workflows, register with the Hub,
 //! connect with the registration's database login, hold a process instance, migrate,
 //! start n8n as the child process, apply the workflows, then serve MCP, the hooks and the
 //! Veoveo nodes' loopback listener and run the Task worker until SIGTERM or Ctrl-C, until
@@ -42,21 +42,25 @@ use config::Args;
 use registration::Registered;
 
 /// What a runner serves, read from its checkouts before it contacts anything: the
-/// team's instance, which may use only what the n8n repository's `n8n/admitted.toml`
-/// admits, and the team's workflows. A team without `workflows/` applies none, and one
-/// whose instance names no node type uses every node type the n8n repository admits.
-pub struct Team {
+/// linked repository's instance and workflows. Its instance may use only what
+/// `n8n/admitted.toml` admits. A repository without `workflows/` applies none, and
+/// an instance naming no node type uses every node type the n8n repository admits.
+pub struct WorkflowRepository {
     pub admitted: Admitted,
     pub instance: Instance,
     pub files: Vec<WorkflowFile>,
 }
 
-/// Read the team at `instance` and `workflows`, as `admitted` admits it.
-pub fn read_team(admitted: &Path, instance: &Path, workflows: &Path) -> Result<Team> {
+/// Read the linked repository at `instance` and `workflows`, as `admitted` admits it.
+pub fn read_workflow_repository(
+    admitted: &Path,
+    instance: &Path,
+    workflows: &Path,
+) -> Result<WorkflowRepository> {
     let admitted = Admitted::load(admitted)?;
     let instance = Instance::load(instance, &admitted)?;
     let files = workflows::read_directory(workflows)?;
-    Ok(Team {
+    Ok(WorkflowRepository {
         admitted,
         instance,
         files,
@@ -88,13 +92,13 @@ pub async fn run() -> Result<()> {
     }
     let _telemetry: TelemetryGuard =
         init_server_telemetry("veoveo-mcp-n8n", "info,veoveo_mcp_n8n=debug")?;
-    // The team's inputs, and what the n8n repository admits them to use, are checked
+    // The linked repository's inputs, and what the n8n repository admits them to use, are checked
     // before the server contacts anything.
-    let Team {
+    let WorkflowRepository {
         admitted,
         instance,
         files,
-    } = read_team(&args.admitted, &args.instance, &args.workflows)?;
+    } = read_workflow_repository(&args.admitted, &args.instance, &args.workflows)?;
     let app = AppHtml::load(&args.overview_app)?;
     // The node types n8n loads beside the Veoveo nodes; none listed is every one n8n ships
     // but the excluded ones.
@@ -106,7 +110,7 @@ pub async fn run() -> Result<()> {
             .as_ref()
             .map_or_else(|| "all".to_owned(), |nodes| nodes.len().to_string()),
         credentials = instance.credentials.len(),
-        "read the team's instance and workflows"
+        "read the linked repository's instance and workflows"
     );
     let Registered {
         client,
@@ -134,7 +138,7 @@ pub async fn run() -> Result<()> {
 }
 
 /// Connect with the registration's database login, migrate the server's schema, start
-/// n8n and apply the team's workflows, then serve and run Tasks until SIGTERM or
+/// n8n and apply the linked repository's workflows, then serve and run Tasks until SIGTERM or
 /// Ctrl-C, until the process instance loses its lock or until n8n exits.
 async fn serve(
     args: &Args,
@@ -237,7 +241,10 @@ async fn serve(
             return Err(error);
         }
     };
-    tracing::info!(decisions = applied.len(), "applied the team's workflows");
+    tracing::info!(
+        decisions = applied.len(),
+        "applied the linked repository's workflows"
+    );
     let started_at = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
     // Which Task's caller dispatched an execution is kept for this instance's executions
     // while they may be read.
@@ -308,7 +315,7 @@ async fn serve(
         .calls(registered.calls.clone())
         .public_routes(hooks::router(N8nSettings::base_url()))
         // The SDK's anonymous /readyz is installed only once n8n is ready and the
-        // team's workflows are applied.
+        // linked repository's workflows are applied.
         .readiness(move || {
             let process = ready_process.clone();
             async move { !process.is_lost() }

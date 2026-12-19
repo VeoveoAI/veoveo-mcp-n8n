@@ -116,7 +116,10 @@ impl Runner {
         else {
             return Ok(failed(
                 "workflow_not_applied",
-                format!("this team applies no workflow {}", request.workflow),
+                format!(
+                    "this workflow repository applies no workflow {}",
+                    request.workflow
+                ),
             ));
         };
         let Some(path) = trigger_path(&applied) else {

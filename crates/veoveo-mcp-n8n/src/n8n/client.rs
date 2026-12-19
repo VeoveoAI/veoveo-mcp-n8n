@@ -12,7 +12,7 @@ const API_KEY_HEADER: &str = "X-N8N-API-KEY";
 const SESSION_COOKIE: &str = "n8n-auth";
 /// The label of the API key the server mints in n8n.
 pub const API_KEY_LABEL: &str = "veoveo-mcp-n8n";
-/// The scopes of the server's API key: workflows for applying the team's workflows and executions
+/// The scopes of the server's API key: workflows for applying the linked repository's workflows and executions
 /// for runs.
 pub const API_KEY_SCOPES: &[&str] = &[
     "workflow:create",
@@ -29,7 +29,7 @@ pub const API_KEY_SCOPES: &[&str] = &[
 ];
 
 /// The scopes of the API key `veoveo-n8n-computer` mints in a person's own n8n: workflows
-/// and tags, by which it keeps each team's workflows together.
+/// and tags, by which it keeps each linked repository's workflows together.
 pub const COMPUTER_API_KEY_SCOPES: &[&str] = &[
     "workflow:create",
     "workflow:read",

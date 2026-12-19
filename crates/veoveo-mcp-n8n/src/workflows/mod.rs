@@ -1,8 +1,8 @@
-//! Workflows from Lore: at each start the server reads the team's `workflows/*.json`,
+//! Workflows from Lore: at each start the server reads the linked repository's `workflows/*.json`,
 //! creates or updates each workflow in n8n by its file name and publishes it, archives
 //! every workflow it applied whose file is gone, and records each file's SHA-256 and the
 //! n8n version it produced. A workflow n8n refuses fails the start. A person's own
-//! Computer applies a team's files the same way as drafts, recording them in a file of
+//! Computer applies a linked repository's files the same way as drafts, recording them in a file of
 //! its own.
 mod files;
 mod plan;
@@ -122,7 +122,7 @@ async fn carry_out(
     decision: &Decision,
     file: Option<&WorkflowFile>,
 ) -> Result<()> {
-    let file = || file.context("the decision names a file of the team");
+    let file = || file.context("the decision names a file of the linked repository");
     match decision {
         Decision::Create { workflow } => {
             let file = file()?;
@@ -161,7 +161,7 @@ async fn carry_out(
             if let Some(replaced) = replaced {
                 tracing::warn!(
                     workflow = %workflow, n8n_id = %n8n_id, %replaced,
-                    "the team's file replaced a version saved in n8n; n8n's history keeps it"
+                    "the linked repository's file replaced a version saved in n8n; n8n's history keeps it"
                 );
             }
             tracing::info!(
@@ -181,11 +181,11 @@ async fn carry_out(
         Decision::Archive { workflow, n8n_id } => {
             client.archive(n8n_id).await?;
             records.forget(workflow).await?;
-            tracing::info!(workflow = %workflow, n8n_id = %n8n_id, "archived the workflow whose file left the team's files");
+            tracing::info!(workflow = %workflow, n8n_id = %n8n_id, "archived the workflow whose file left the linked repository's files");
         }
         Decision::Forget { workflow } => {
             records.forget(workflow).await?;
-            tracing::info!(workflow = %workflow, "forgot the workflow whose file left the team's files and n8n");
+            tracing::info!(workflow = %workflow, "forgot the workflow whose file left the linked repository's files and n8n");
         }
     }
     Ok(())

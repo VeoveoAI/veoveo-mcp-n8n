@@ -159,7 +159,7 @@ name = "workflows"
 required-features = ["server"]
 
 [[test]]
-name = "team"
+name = "workflow_repositories"
 required-features = ["server"]
 
 [[test]]

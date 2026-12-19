@@ -13,7 +13,7 @@ pub(super) struct Args {
     /// The loopback port the Hub forwards the Computer's program `n8n` to.
     #[arg(long, env = "VEOVEO_N8N_COMPUTER_PORT", default_value_t = 5680)]
     pub port: u16,
-    /// The person's home: n8n's state lives under `.veoveo/n8n`, the teams' checkouts
+    /// The person's home: n8n's state lives under `.veoveo/n8n`, the linked repositories' checkouts
     /// under `n8n/`.
     #[arg(long, env = "HOME")]
     pub home: PathBuf,

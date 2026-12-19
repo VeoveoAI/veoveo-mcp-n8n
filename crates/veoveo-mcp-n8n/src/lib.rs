@@ -1,6 +1,6 @@
 //! The n8n server's library. The `contract` feature holds the server's public types;
 //! the default `server` feature adds the hosted server, which runs n8n beside itself,
-//! applies the linked team repository's workflows to it and serves them over MCP through
+//! applies the linked workflow repository's workflows to it and serves them over MCP through
 //! the SDK.
 
 #[cfg(feature = "contract")]

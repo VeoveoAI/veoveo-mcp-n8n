@@ -1,0 +1,3 @@
+# A workflow repository with nothing optional: no workflows/, no node types, so every one the n8n
+# repository admits, no credential and no openshell/ files.
+tenant = "tenant-a"

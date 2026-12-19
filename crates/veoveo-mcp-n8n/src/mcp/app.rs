@@ -1,4 +1,4 @@
-//! The overview App, `ui://n8n/overview`: a self-contained view of every team the person
+//! The overview App, `ui://n8n/overview`: a self-contained view of every link the person
 //! reaches. The runners of the n8n repository's links share it; it reads each link's
 //! resources at `n8n://{link}/…` and runs a workflow with `{link}__run`. It frames
 //! nothing and declares no remote origin. Editing opens the person's own Computer with
@@ -15,7 +15,7 @@ use crate::contract::N8nPermission;
 pub const OVERVIEW_APP_URI: &str = "ui://n8n/overview";
 const APP_NAME: &str = "overview";
 const APP_TITLE: &str = "n8n";
-const APP_DESCRIPTION: &str = "The teams' n8n workflows: what each runs, what needs attention, recent executions, a run form, and editing in your own Computer.";
+const APP_DESCRIPTION: &str = "The linked repositories' n8n workflows: what each runs, what needs attention, recent executions, a run form, and editing in your own Computer.";
 
 pub fn overview_app() -> AppUri {
     AppUri::parse(OVERVIEW_APP_URI).expect("the overview App's address")

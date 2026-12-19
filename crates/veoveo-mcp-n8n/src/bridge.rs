@@ -29,7 +29,7 @@ pub const BRIDGE_TOKEN: &str = "VEOVEO_BRIDGE_TOKEN";
 /// The provider permissions n8n's workflows call other servers with, which the server
 /// declares in its `uses`: every permission a workflow can sensibly use, and none that
 /// carries the `destructive`, `sensitive` or `administer` risk, since a run's token travels
-/// in execution data its team's workflow authors can read.
+/// in execution data its linked repository's workflow authors can read.
 pub const USES: [&str; 18] = [
     "artifact.artifacts.read",
     "artifact.artifacts.write",

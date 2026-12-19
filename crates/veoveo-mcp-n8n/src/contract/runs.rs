@@ -140,7 +140,7 @@ pub struct ExecutionView {
     pub execution: ExecutionId,
     /// `n8n://execution/{execution_id}`.
     pub execution_uri: N8nResource,
-    /// The workflow, when the team's file names it.
+    /// The workflow, when the linked repository's file names it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<WorkflowName>,
     pub status: ExecutionStatus,

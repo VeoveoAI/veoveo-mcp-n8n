@@ -28,7 +28,7 @@
         "options": {}
       },
       "credentials": {
-        "httpBearerAuth": { "id": "teamBearer00001", "name": "Team bearer" }
+        "httpBearerAuth": { "id": "flowBearer00001", "name": "Workflow bearer" }
       }
     }
   ],

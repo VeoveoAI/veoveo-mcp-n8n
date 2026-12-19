@@ -46,7 +46,7 @@ use veoveo_store::PlatformStore;
 use veoveo_task::{Instance, TaskRuntime};
 use veoveo_types::PrincipalId;
 
-/// The team repository the runner serves, by its Lore ID.
+/// The workflow repository the runner serves, by its Lore ID.
 const REPOSITORY: &str = "0123456789abcdef0123456789abcdef";
 /// The branch of it the runner's link tracks, by its Lore ID.
 const TRACKED: &str = "fedcba9876543210fedcba9876543210";
@@ -296,7 +296,7 @@ async fn discovery_lists_the_overview_app_with_run_linked_and_no_editor() {
             }
         }
 
-        // The overview is self-contained: it finds the teams among the server's resources
+        // The overview is self-contained: it finds the links among the server's resources
         // the host lists, reads each link's, runs with `{link}__run`, opens the person's
         // Computer with ui/open-link and frames nothing.
         let document = full
@@ -330,19 +330,20 @@ async fn discovery_lists_the_overview_app_with_run_linked_and_no_editor() {
             .map(|tool| {
                 let mut tool = tool.clone();
                 tool["name"] = json!(format!(
-                    "n8n__marketing__{}",
+                    "n8n__invoice-intake__{}",
                     tool["name"].as_str().unwrap()
                 ));
                 serde_json::from_value(tool).unwrap()
             })
             .collect();
-        let resolved = veoveo_hub_sdk::apps::resolve_app_tool(&overview, &linked, "marketing__run")
-            .expect("the App runs a link's workflow");
-        assert_eq!(resolved.name, "n8n__marketing__run");
+        let resolved =
+            veoveo_hub_sdk::apps::resolve_app_tool(&overview, &linked, "invoice-intake__run")
+                .expect("the App runs a link's workflow");
+        assert_eq!(resolved.name, "n8n__invoice-intake__run");
         for refused in [
-            "marketing__stop_execution",
-            "marketing__retry_execution",
-            "sales__run",
+            "invoice-intake__stop_execution",
+            "invoice-intake__retry_execution",
+            "event-sync__run",
         ] {
             assert!(
                 veoveo_hub_sdk::apps::resolve_app_tool(&overview, &linked, refused).is_none(),
@@ -364,7 +365,7 @@ async fn workflows_and_status_read_with_their_permissions_for_one_tenant() {
         let (full, full_pool) =
             hub(&db, &n8n, "tenant-a", &[WorkflowsRead, WorkflowsRun, ExecutionsWrite]).await;
 
-        // A team without workflows lists none.
+        // A workflow repository without workflows lists none.
         let listing = read_json(&read(&full, "n8n://workflows").await);
         assert_eq!(listing["items"], json!([]));
 

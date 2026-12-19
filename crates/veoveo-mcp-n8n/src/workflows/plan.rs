@@ -1,4 +1,4 @@
-//! What a start does to n8n for each workflow, decided from the team's files, what the
+//! What a start does to n8n for each workflow, decided from the linked repository's files, what the
 //! server recorded at its last apply and what n8n holds now. The decision is pure, so it
 //! is tested apart from n8n.
 use std::collections::BTreeMap;
@@ -40,12 +40,12 @@ pub enum Decision {
         workflow: WorkflowName,
         n8n_id: N8nWorkflowId,
     },
-    /// The file left the team's files: archive n8n's copy and forget it.
+    /// The file left the linked repository's files: archive n8n's copy and forget it.
     Archive {
         workflow: WorkflowName,
         n8n_id: N8nWorkflowId,
     },
-    /// The file left the team's files and n8n's copy is gone or archived: forget it.
+    /// The file left the linked repository's files and n8n's copy is gone or archived: forget it.
     Forget { workflow: WorkflowName },
 }
 
@@ -74,8 +74,8 @@ pub fn plan(
     plan_for(files, recorded, current, Activation::Publish)
 }
 
-/// Whether an apply publishes what it applies: a runner's n8n runs its team's
-/// workflows; a person's own n8n holds a team's as drafts, so its triggers never run a
+/// Whether an apply publishes what it applies: a runner's n8n runs its linked repository's
+/// workflows; a person's own n8n holds a linked repository's as drafts, so its triggers never run a
 /// second time beside the runner's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activation {

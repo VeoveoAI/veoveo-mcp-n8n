@@ -1,14 +1,14 @@
-# What any team of this n8n repository may use. "all" admits every node type n8n ships,
+# What any workflow repository of this n8n repository may use. "all" admits every node type n8n ships,
 # or every credential type; a list admits only the ones it names, and a runner whose
-# team names a node or credential type the list does not admit refuses to start, and
-# says which. A team that names no node types in its n8n/instance.toml uses every one
+# workflow repository names a node or credential type the list does not admit refuses to start, and
+# says which. A workflow repository that names no node types in its n8n/instance.toml uses every one
 # this file admits. Every runner also loads the Veoveo nodes. n8n's command, SSH, Git,
 # local-file and MCP nodes are refused whatever this file says.
 
-# The node types a team's workflows may use: "all", or a list such as
+# The node types a linked repository's workflows may use: "all", or a list such as
 # ["n8n-nodes-base.webhook", "n8n-nodes-base.set"].
 nodes = "all"
 
-# The credential types a team may import: "all", or a list such as
+# The credential types a workflow repository may import: "all", or a list such as
 # ["githubApi", "httpHeaderAuth"].
 credentials = "all"

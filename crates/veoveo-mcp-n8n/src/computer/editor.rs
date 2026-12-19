@@ -1,6 +1,7 @@
 //! What the Hub forwards to the Computer's program `n8n`, `/apps/n8n/…` after the
-//! Computer's base path: `open`, which clones a team on demand, applies it and opens a
-//! workflow; `teams`, the teams the person reaches; and everything else, n8n's editor,
+//! Computer's base path: `open`, which clones a workflow repository on demand, applies
+//! it and opens a workflow; `repositories`, the links the person reaches; and everything
+//! else, n8n's editor,
 //! forwarded to n8n's listener without the mount as the owner, whose session the program
 //! holds. The Hub already strips the browser's cookies and credentials both ways. Beside
 //! the mount, only n8n reaches the program: its bridge and the bridge's tool list, its
@@ -25,10 +26,10 @@ use super::{
     MOUNT,
     bridge::{self, ComputerBridge},
     hub,
+    linked_repositories::Checkouts,
     model::{self, ComputerModel, MODEL_PATH},
     sandboxes::ComputerSandboxes,
     session::{EditorSession, renewed_session, with_session},
-    teams::Checkouts,
     tools::{self, ComputerTools},
 };
 use crate::{contract::WorkflowName, proxy};
@@ -59,7 +60,7 @@ pub fn router(editor: Editor, bridge: ComputerBridge, assistant: Assistant) -> R
     let own = format!("/{}", crate::server().as_str());
     Router::new()
         .route(&format!("{mount}/open"), get(open))
-        .route(&format!("{mount}/teams"), get(teams))
+        .route(&format!("{mount}/repositories"), get(repositories_page))
         .route(&format!("{mount}/"), any(forward))
         .route(&format!("{mount}/{{*rest}}"), any(forward))
         .with_state(editor)
@@ -110,7 +111,7 @@ fn page(status: StatusCode, title: &str, text: &str) -> Response {
         .into_response()
 }
 
-/// `GET /apps/n8n/open?repository=&workflow=`: the team whose runner names the
+/// `GET /apps/n8n/open?repository=&workflow=`: the linked repository whose runner names the
 /// repository, cloned when the Computer has no checkout of it, its files applied, then
 /// the workflow in the editor, or the editor's workflows without one.
 async fn open(
@@ -124,39 +125,39 @@ async fn open(
             "open names a repository and, optionally, a workflow.",
         );
     };
-    let teams = match hub::teams(&editor.hub).await {
-        Ok(teams) => teams,
+    let repositories = match hub::repositories(&editor.hub).await {
+        Ok(repositories) => repositories,
         Err(error) => {
             return page(
                 StatusCode::BAD_GATEWAY,
-                "The Hub could not list your teams",
+                "The Hub could not list your workflow repositories",
                 &format!("{error:#}"),
             );
         }
     };
-    let Some(team) = teams
+    let Some(entry) = repositories
         .into_iter()
-        .find(|team| team.repository() == Some(query.repository.as_str()))
+        .find(|entry| entry.repository() == Some(query.repository.as_str()))
     else {
         return page(
             StatusCode::NOT_FOUND,
-            "No team of yours serves that repository",
+            "No accessible runner for that repository",
             "The Hub lists no n8n runner of that repository to you.",
         );
     };
-    if let Err(error) = editor.checkouts.checkout(&team).await {
+    if let Err(error) = editor.checkouts.checkout(&entry).await {
         return page(
             StatusCode::BAD_GATEWAY,
-            "The team could not be cloned",
+            "The workflow repository could not be cloned",
             &format!("{error:#}"),
         );
     }
-    let applied = match editor.checkouts.apply(&team.link).await {
+    let applied = match editor.checkouts.apply(&entry.link).await {
         Ok(applied) => applied,
         Err(error) => {
             return page(
                 StatusCode::BAD_GATEWAY,
-                "The team's workflows could not be applied",
+                "The linked workflows could not be applied",
                 &format!("{error:#}"),
             );
         }
@@ -169,7 +170,7 @@ async fn open(
                 return page(
                     StatusCode::NOT_FOUND,
                     "No such workflow",
-                    &format!("The team {} has no {}.", team.link, workflow.file_name()),
+                    &format!("Link {} has no {}.", entry.link, workflow.file_name()),
                 );
             }
         },
@@ -177,40 +178,40 @@ async fn open(
     Redirect::to(&target).into_response()
 }
 
-/// `GET /apps/n8n/teams`: each team the person reaches, its repository, whether they
+/// `GET /apps/n8n/repositories`: each link the person reaches, its repository, whether they
 /// write it and whether the Computer holds its checkout, with a link that opens it.
-async fn teams(State(editor): State<Editor>) -> Response {
-    let teams = match hub::teams(&editor.hub).await {
-        Ok(teams) => teams,
+async fn repositories_page(State(editor): State<Editor>) -> Response {
+    let repositories = match hub::repositories(&editor.hub).await {
+        Ok(repositories) => repositories,
         Err(error) => {
             return page(
                 StatusCode::BAD_GATEWAY,
-                "The Hub could not list your teams",
+                "The Hub could not list your workflow repositories",
                 &format!("{error:#}"),
             );
         }
     };
     let mut rows = String::new();
-    for team in &teams {
-        let repository = team.repository().unwrap_or_default();
-        let checkout = editor.checkouts.checkout_of(&team.link);
+    for entry in &repositories {
+        let repository = entry.repository().unwrap_or_default();
+        let checkout = editor.checkouts.checkout_of(&entry.link);
         let open: String = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("repository", repository)
             .finish();
         rows.push_str(&format!(
             "<tr><td>{}</td><td><code>{}</code></td><td>{}</td><td>{}</td><td><a href=\"{}open?{}\">Open</a></td></tr>",
-            team.link,
+            entry.link,
             repository,
-            if team.status.writer { "writer" } else { "reader" },
+            if entry.status.writer { "writer" } else { "reader" },
             if checkout.join(".lore").exists() { checkout.display().to_string() } else { "not cloned".to_owned() },
             editor.path,
             open,
         ));
     }
     Html(format!(
-        "<!doctype html><meta charset=\"utf-8\"><title>Your n8n teams</title><h1>Your n8n teams</h1>\
-         <table><tr><th>Team</th><th>Repository</th><th>Grant</th><th>Checkout</th><th></th></tr>{rows}</table>\
-         <p>A workflow you save in the editor is written back to its file in the team's checkout. Commit and push it with Lore.</p>"
+        "<!doctype html><meta charset=\"utf-8\"><title>Your workflow repositories</title><h1>Your workflow repositories</h1>\
+         <table><tr><th>Link</th><th>Repository</th><th>Grant</th><th>Checkout</th><th></th></tr>{rows}</table>\
+         <p>A workflow you save in the editor is written back to its file in the linked repository's checkout. Commit and push it with Lore.</p>"
     ))
     .into_response()
 }

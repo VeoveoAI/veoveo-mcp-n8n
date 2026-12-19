@@ -15,7 +15,7 @@ impl ProviderContract for N8nProvider {
     }
 }
 
-/// The team's workflows in ascending name order.
+/// The linked repository's workflows in ascending name order.
 pub struct Workflows;
 impl Collection for Workflows {
     type Item = WorkflowSummary;

@@ -2,7 +2,7 @@
 //! SQLite under `$HOME/.veoveo/n8n`, its owner created from the environment with a
 //! password it generates and keeps there, and serves the editor under the path the Hub
 //! forwards to the Computer's program `n8n`, holding the owner's session itself. It
-//! lists the teams the person reaches through the Hub as the owner, clones a team's
+//! lists the links the person reaches through the Hub as the owner, clones a linked
 //! repository on demand at its runner's tracked branch, applies its workflows as drafts
 //! and writes back what the person saves. It is the one program of the Computer that
 //! calls the Hub and the model for n8n: n8n's Veoveo Tool node calls its loopback bridge,
@@ -13,11 +13,11 @@ mod bridge;
 mod config;
 mod editor;
 mod hub;
+mod linked_repositories;
 mod model;
 mod records;
 mod sandboxes;
 mod session;
-mod teams;
 mod tools;
 
 use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
@@ -30,12 +30,12 @@ use veoveo_hub_sdk::client::{HubClient, StaticBearer};
 pub use crate::bridge::{BRIDGE_TOKEN, BRIDGE_URL};
 pub use bridge::ComputerBridge;
 pub use editor::{Assistant, Editor, router};
-pub use hub::{Team, status_link, teams as list_teams};
+pub use hub::{LinkedRepository, repositories as list_repositories, status_link};
+pub use linked_repositories::{Checkouts, file_name_of, tag_name};
 pub use model::{ComputerModel, MODEL_PATH};
-pub use records::TeamRecords;
+pub use records::LinkRecords;
 pub use sandboxes::{ComputerSandboxes, WORKSPACE};
 pub use session::EditorSession;
-pub use teams::{Checkouts, file_name_of, tag_name};
 pub use tools::{ComputerTools, tools_url};
 
 use crate::n8n::{
@@ -192,6 +192,7 @@ pub async fn run() -> Result<()> {
     .named("veoveo-n8n-computer", env!("CARGO_PKG_VERSION"));
     let checkouts = Arc::new(Checkouts::new(
         args.home.join("n8n"),
+        // Existing private record location preserves saved drafts.
         root.join("teams"),
         args.lore.clone(),
         args.lore_remote.clone(),
@@ -268,7 +269,7 @@ async fn disable_assistant_search(password: &SecretString) -> Result<()> {
     Ok(())
 }
 
-/// Write back every team's saved workflows every `interval`.
+/// Write back every linked repository's saved workflows every `interval`.
 async fn write_back(checkouts: Arc<Checkouts>, interval: Duration) {
     let mut ticks = tokio::time::interval(interval);
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

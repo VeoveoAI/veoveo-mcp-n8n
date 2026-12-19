@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "-- Forget a workflow whose file left the linked repository's files, once n8n's copy is archived.\nDELETE FROM n8n.applied_workflow\nWHERE tenant = $1 AND workflow = $2\n",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1ab180046562155d496adf6eb4f8fd6bbff4187351d47a7fddc6860786c72e3"
+}

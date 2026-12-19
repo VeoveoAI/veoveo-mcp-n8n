@@ -1,4 +1,4 @@
-//! What a person's own Computer applied of one team, kept in a file of its own beside n8n's
+//! What a person's own Computer applied of one link, kept in a file of its own beside n8n's
 //! state, as the server keeps its in its table.
 use std::path::{Path, PathBuf};
 
@@ -23,19 +23,19 @@ struct Record {
     runnable: bool,
 }
 
-/// The records of one team, in `{root}/{team}.json`.
-pub struct TeamRecords {
+/// The records of one link, in `{root}/{link}.json`.
+pub struct LinkRecords {
     path: PathBuf,
 }
 
-impl TeamRecords {
-    pub fn new(root: &Path, team: &str) -> Self {
+impl LinkRecords {
+    pub fn new(root: &Path, link: &str) -> Self {
         Self {
-            path: root.join(format!("{team}.json")),
+            path: root.join(format!("{link}.json")),
         }
     }
 
-    /// Whether the Computer applied the team at all.
+    /// Whether the Computer applied the linked repository at all.
     pub fn exists(&self) -> bool {
         self.path.exists()
     }
@@ -59,7 +59,7 @@ impl TeamRecords {
     }
 }
 
-impl AppliedRecords for TeamRecords {
+impl AppliedRecords for LinkRecords {
     async fn recorded(&self) -> Result<Vec<AppliedWorkflow>> {
         Ok(self
             .read()?
@@ -103,7 +103,7 @@ mod tests {
     #[tokio::test]
     async fn records_round_trip_through_their_file() {
         let directory = tempfile::tempdir().unwrap();
-        let records = TeamRecords::new(directory.path(), "marketing");
+        let records = LinkRecords::new(directory.path(), "invoice-intake");
         assert!(!records.exists());
         assert!(records.recorded().await.unwrap().is_empty());
         let applied = AppliedWorkflow {

@@ -28,7 +28,7 @@ pub(super) fn register(routes: RoutesBuilder<N8nMcp>) -> RoutesBuilder<N8nMcp> {
         )
         .collection_resource::<ReadWorkflows, _, _>(
             Some(ReadWorkflows),
-            ResourceBuilder::new("The team's workflows")
+            ResourceBuilder::new("The linked repository's workflows")
                 .reader(read_workflows)
                 .policy(policy(N8nPermission::WorkflowsRead))
                 .cache(ReadCache::NoStore),
@@ -188,7 +188,7 @@ async fn read_executions(
             .map_err(store_error)?
         {
             Some(applied) => Some(applied.n8n_id),
-            // A workflow the team does not apply has no executions here.
+            // A workflow the linked repository does not apply has no executions here.
             None => {
                 return pager
                     .finish(Vec::new())

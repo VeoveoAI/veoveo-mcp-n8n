@@ -2,19 +2,23 @@
 
 This document is the design and operational contract for the `veoveo-mcp-n8n` crate.
 
-The server runs teams' n8n workflows as a Veoveo server. This repository holds the
-server, the Veoveo nodes, its factory layout and what any team may use; a team's
-workflows live in a repository of the team's own, which a branch of this repository
-links at its top level, one Lore link per team, named by the team, such as `marketing`.
-The Hub runs one runner per link: a factory sandbox built from this repository's
-revision, with the team's repository cloned at `/sandbox/link`, in which n8n runs beside
-the server. The server applies the team's workflows to its n8n, runs them as durable
-Tasks for their callers, and serves their executions, its status and an overview App
-through the Hub. n8n stays contained: everything it reaches goes through OpenShell's
-proxy or through the server and the Hub. n8n holds no real credential, no Hub credential
-and no route of its own, and only the server uses n8n's owner account: a runner serves
-no editor. People edit workflows in n8n in their own Computer and push the files to the
-team's repository. The sandboxed overview opens from Home or `/apps/n8n/overview`
+The server runs n8n workflows as a Veoveo server. This repository holds the
+server, the Veoveo nodes, its factory layout and the node and credential types
+it admits. Workflows live in Lore repositories linked at the top level of a
+branch of this repository. A link can have any name accepted by the Hub's runner naming contract, such as
+`invoice-intake` or `weather-sync`. The person who creates the link chooses its
+name: 1–63 lowercase ASCII letters, digits and hyphens, starting and ending
+with a letter or digit. The
+Hub runs one runner per link: a factory sandbox built from this repository's
+revision, with the linked repository cloned at `/sandbox/link`, in which n8n
+runs beside the server. The server applies the linked workflows to its n8n,
+runs them as durable Tasks for their callers, and serves their executions,
+its status and an overview App through the Hub. n8n stays contained: everything
+it reaches goes through OpenShell's proxy or through the server and the Hub.
+n8n holds no real credential, no Hub credential and no route of its own, and
+only the server uses n8n's owner account: a runner serves no editor. People
+edit workflows in n8n in their own Computer and push the files to the workflow
+repository. The sandboxed overview opens from Home or `/apps/n8n/overview`
 on the Hub's public host. The runner declares public hooks and no app origin.
 
 A repository made from this one is one n8n project. It renames the slug, as a
@@ -65,7 +69,7 @@ them for a writer.
 | [JWT access tokens RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html), [Token Exchange RFC 8693](https://www.rfc-editor.org/rfc/rfc8693.html) | The Hub forwards each request with a token naming the caller. A run's calls into other servers exchange the run's Task for a token acting for its caller |
 | [OpenShell](https://github.com/VeoveoAI/OpenShell) policy and providers | The sandbox policy names each program's endpoints. Integration credentials are providers, and n8n holds only their placeholders |
 | MCP Apps SEP-1865 `2026-01-26` | The overview App `ui://n8n/overview`, a self-contained view under the SDK's [Apps contract](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/src/apps/DESIGN.md), which the runners of every link share |
-| [Lore](https://github.com/VeoveoAI/lore) links | A branch's top-level links name the teams' repositories; the Hub runs each as a runner, as its [design](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md) describes |
+| [Lore](https://github.com/VeoveoAI/lore) links | A branch's top-level links name the workflow repositories; the Hub runs each as a runner, as its [design](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md) describes |
 | TLS 1.3 | The SDK's [TLS profile](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/DESIGN.md#tls-profile), which the server and the Computer's program install first at startup: `TLS_AES_256_GCM_SHA384` with `MLKEM1024`, then `X25519MLKEM768`, then `secp384r1`. sqlx 0.9.1 reaches PostgreSQL on AWS-LC |
 | [PostgreSQL 19](https://www.postgresql.org/docs/19/) | The schema `n8n` holds the server's tables and n8n's own, which n8n's migrations create under the table prefix `n8n_` |
 | [JSON Schema Draft 2020-12](https://json-schema.org/draft/2020-12/) | Tool inputs and results, generated from the contract's types. A run's input and output are the workflow's own JSON |
@@ -74,7 +78,7 @@ them for a writer.
 
 The server answers these questions for a caller:
 
-- Which workflows does this team serve, and is each one active?
+- Which workflows does this runner serve, and is each one active?
 - Run this workflow with this input: what did it produce?
 - What happened in this execution? Retry it, or stop it.
 - What does this runner run, and where do I edit it?
@@ -88,26 +92,26 @@ The server answers these questions for a caller:
 | Resource | `n8n://status` | `n8n.workflows.read` | What the runner runs: n8n's version, the server's, when it applied its workflows, each applied file's digest and the hooks' public URL; through a runner, the linked repository the caller reached it through, the branch of it the link tracks, by its Lore ID, whether their grant writes, and where their own Computer edits it |
 | Resource | `n8n://executions{?workflow,status,limit,cursor}` | `n8n.workflows.read` | A page of executions: status, timing and mode, no data |
 | Resource | `n8n://execution/{execution_id}` | `n8n.workflows.read` | One execution: status, timing, the failing node and the error, and its data as the [data rule](#execution-data) admits |
-| App | `ui://n8n/overview` | `n8n.workflows.read` | The [overview](#the-overview-app) of every team the person reaches, with `run` linked for the model and the App |
+| App | `ui://n8n/overview` | `n8n.workflows.read` | The [overview](#the-overview-app) of every link the person reaches, with `run` linked for the model and the App |
 | Resource | `n8n://docs`, `n8n://docs/{doc_id}`, `n8n://contract` | `n8n.workflows.read` | The embedded documents and the contract declaration |
 
 ### Skills
 
 How an agent authors and runs workflows is in the server's skills, which a host loads
-when a task needs one. The `instructions` say what the server is, that each team is a
-link, so its tools are `n8n__{link}__{tool}` and its resources `n8n://{link}/…` through
+when a task needs one. The `instructions` say what the server is and how each linked
+repository is reached, so its tools are `n8n__{link}__{tool}` and its resources `n8n://{link}/…` through
 the Hub, and name each skill's address:
 
 | Skill | Guidance |
 |---|---|
-| `author-a-workflow` | the file form and name under `workflows/`, the Veoveo Trigger, Result and Tool contract with their `CUSTOM.*` types and the bridge's tool names, admitted node and credential types, credentials as provider placeholders, and drafting in the person's own n8n before pushing with Lore; the team template's workflows and `n8n/instance.toml` ride along as `references/` |
-| `run-a-workflow` | finding a team's workflows, `run` as a Task with the trigger's input, executions, retry and stop |
+| `author-a-workflow` | the file form and name under `workflows/`, the Veoveo Trigger, Result and Tool contract with their `CUSTOM.*` types and the bridge's tool names, admitted node and credential types, credentials as provider placeholders, and drafting in the person's own n8n before pushing with Lore; the workflow repository template's workflows and `n8n/instance.toml` ride along as `references/` |
+| `run-a-workflow` | finding a linked repository's workflows, `run` as a Task with the trigger's input, executions, retry and stop |
 
 The skill text names tools and resources as callers see them through the Hub, with the
 link. Each skill file is a resource of the server under its document policy,
 `n8n.workflows.read`.
 
-A workflow is named by its file under the team repository's `workflows/`, such as
+A workflow is named by its file under the workflow repository's `workflows/`, such as
 `invoice-intake` for `workflows/invoice-intake.json`, never by n8n's internal ID: lowercase ASCII letters and
 digits in groups joined by single hyphens, at most 64 characters, so its order is the same
 in Rust and in PostgreSQL's `C` collation. It is runnable when it starts with an enabled
@@ -115,16 +119,16 @@ Veoveo Trigger node with a webhook ID, `CUSTOM.veoveoTrigger`: n8n names a node 
 from `N8N_CUSTOM_EXTENSIONS` under the package `CUSTOM`. The Veoveo Result and Veoveo
 Tool are `CUSTOM.veoveoResult` and `CUSTOM.veoveoTool`. The Veoveo Trigger's `Input
 Schema` parameter, a JSON Schema object, describes the run's input for the overview's
-run form; n8n does not check it. A run acts on outside services with its team's
-credentials, the providers its team's repository requests and the installation grants
+run form; n8n does not check it. A run acts on outside services with its linked repository's
+credentials, the providers its linked repository requests and the installation grants
 it. `n8n.workflows.run` declares no risk, so a role that accepts none, such as `member`,
-runs a team's workflows when it grants the permission and its holder has a grant on the
-team's repository. This is open while the platform is in early access, and is to be
+runs a linked repository's workflows when it grants the permission and its holder has a grant on the
+linked repository. This is open while the platform is in early access, and is to be
 locked down later.
 
 One n8n instance is one trust domain: any workflow in it can read what n8n stores for
-every other. Each team therefore has an n8n of its own, its runner's, over a database
-the Hub gives that runner alone, and a runner serves one tenant, the one the team's
+every other. Each link therefore has its own n8n instance in its runner, over a database
+the Hub gives that runner alone, and a runner serves one tenant, the one the linked repository's
 `n8n/instance.toml` names; a caller of another tenant is refused.
 
 ## Architecture
@@ -143,14 +147,14 @@ the Hub gives that runner alone, and a runner serves one tenant, the one the tea
 | `contract` | The public types a consumer compiles against |
 | `mcp` | The typed ready routes, resource readers, apps, setup and the registration declaration |
 | `n8n` | n8n's child process, its environment, its loopback REST client and its first-start bootstrap |
-| `instance` | The team's `n8n/instance.toml` and what this repository's `n8n/admitted.toml` admits |
-| `workflows` | Reading the team's `workflows/`, applying it to n8n and recording what is applied |
+| `instance` | The linked repository's `n8n/instance.toml` and what this repository's `n8n/admitted.toml` admits |
+| `workflows` | Reading the linked repository's `workflows/`, applying it to n8n and recording what is applied |
 | `runs` | The Task service of `run`, the worker: the dispatch to n8n, the wait and the result, and n8n's status check and cancellation |
 | `bridge` | Calls from n8n's Veoveo Tool node into other servers |
 | `loopback` | The server's loopback listener, where the Veoveo Result posts a run's output and the Veoveo Tool calls the bridge |
 | `hooks` | Public webhook deliveries to n8n's webhook listener |
 | `proxy` | Forwarding a request to n8n's listener, for the hooks and a Computer's editor |
-| `computer` | [`veoveo-n8n-computer`](#n8n-in-a-persons-computer): n8n in a person's own Computer, its editor, the teams' checkouts, its bridge and its Assistant's model endpoint and sandbox service |
+| `computer` | [`veoveo-n8n-computer`](#n8n-in-a-persons-computer): n8n in a person's own Computer, its editor, the linked repositories' checkouts, its bridge and its Assistant's model endpoint and sandbox service |
 | `store` | The server's own tables in the `n8n` schema |
 | `server` | Configuration, registration with the Hub, the database login, the process instance and serving |
 
@@ -159,41 +163,44 @@ the Hub gives that runner alone, and a runner serves one tenant, the one the tea
 | Path | Holds |
 |---|---|
 | `crates/veoveo-mcp-n8n/` | The server, its migrations, the overview App's document in `assets/`, tests and the documents it serves |
-| `crates/veoveo-mcp-n8n/tests/fixtures/` | The tests' teams: one with the tests' workflows and a header and a bearer credential, one with nothing optional and one that names a node type a listed repository, `admitted-narrow.toml`, does not admit |
+| `crates/veoveo-mcp-n8n/tests/fixtures/` | The test workflow repositories: one with the tests' workflows and a header and a bearer credential, one with nothing optional and one that names a node type a listed repository, `admitted-narrow.toml`, does not admit |
 | `nodes/n8n-nodes-veoveo/` | n8n custom nodes in plain JavaScript, in n8n's community-node layout: Veoveo Trigger, Veoveo Result and Veoveo Tool. n8n loads them from `N8N_CUSTOM_EXTENSIONS` with no build step, since the factory image has Node.js but no compiler for TypeScript |
-| `n8n/admitted.toml` | The node and credential types any team may use, as [the instance](#the-instance) describes |
-| `templates/team/` | The template of a team's repository, as [teams](#teams) describes, with two example workflows |
+| `n8n/admitted.toml` | The node and credential types any workflow repository may use, as [the instance](#the-instance) describes |
+| `templates/workflow-repository/` | The template of a linked repository, as [workflow repositories](#workflow-repositories) describes, with two example workflows |
 | `openshell/image/`, `openshell/run`, `openshell/policy.yaml` | The [factory layout](#factory) |
-| Top-level links of a branch | One per team, named by the team, to the team's repository. A branch holds no `workflows/` of its own |
-| Root files | The template's: the workspace, toolchain, gate, `Dockerfile` and `.sqlx/` |
+| Top-level links of a branch | Each link names a workflow repository and selects its runner. A branch holds no `workflows/` of its own |
+| Root files | The template's workspace, toolchain, `Dockerfile` and `.sqlx/` |
 
-### Teams
+### Workflow Repositories
 
-A team's repository is any Lore repository made from `templates/team/`:
+A workflow repository is a Lore repository linked to a branch of the n8n
+repository. `templates/workflow-repository/` is an example starting point. The
+runner reads these paths within the linked repository:
 
 | Path | Holds |
 |---|---|
-| `workflows/*.json` | The team's workflows, one JSON file each; none when the folder is missing |
-| `n8n/instance.toml` | The team's tenant, the node types it narrows its runner to, if any, and its credential map, as [the instance](#the-instance) describes |
-| `openshell/providers.yaml` | The installation provider profiles the team requests, such as `vv-factory-model`; optional |
-| `openshell/policy.yaml` | Network rules for the team's integration hosts, under the same limits as a branch's; optional |
+| `workflows/*.json` | The linked repository's workflows, one JSON file each; none when the folder is missing |
+| `n8n/instance.toml` | The linked repository's tenant, the node types it narrows its runner to, if any, and its credential map, as [the instance](#the-instance) describes |
+| `openshell/providers.yaml` | The installation provider profiles the workflow repository requests, such as `vv-factory-model`; optional |
+| `openshell/policy.yaml` | Network rules for the linked repository's integration hosts, under the same limits as a branch's; optional |
 
-The Hub adds the team's network rules and providers to its runner's sandbox, and none of
-this repository's providers: a team requests what its workflows use. A team's rule names
+The Hub adds the linked repository's network rules and providers to its runner's
+sandbox, and none of this repository's providers. The workflow repository requests
+only the providers its workflows use. The example workflows require no provider
+profiles. A network rule names
 n8n's program by its path in this repository's image, `/usr/local/bin/node`, and never a
 glob or a program under `/sandbox/link`, which the Hub refuses: what lies there is
-content the server reads, never a program of its own. A team changes what its runner
-serves by pushing to the tracked branch of its link; this repository changes only to
-add, retarget or remove a team's link, or to change the server, the nodes or what teams
-may use.
+content the server reads, never a program of its own. A push to the tracked branch
+of a link changes what its runner serves. This repository changes to add, retarget or
+remove a link, or to change the server, the nodes or what linked workflows may use.
 
 ### Startup
 
 `openshell/run` starts the server with `--workflows /sandbox/link/workflows`,
 `--instance /sandbox/link/n8n/instance.toml` and `--admitted n8n/admitted.toml`, the
 last from this repository's checkout. The server reads what this repository admits, the
-team's instance and the team's workflows, and refuses a malformed one before it
-contacts anything; a team whose instance names a node or credential type
+linked repository's instance and workflows, and refuses a malformed one before it
+contacts anything; a workflow repository whose instance names a node or credential type
 `n8n/admitted.toml` does not admit fails the start with a message that names the type
 and the file to change. It builds its registration declaration and registers with the
 Hub, which issues its database login and its public base; a registration without either
@@ -211,7 +218,7 @@ other than the one the sandbox's disk knew, the server logs in as the owner at
 owner hold one key per label, mints a new key at `/rest/api-keys` with the scopes it
 uses and keeps it. While n8n starts, the server asks `n8n --version` for the version
 `n8n://status` names, or names it `unknown`. It imports the instance's credentials with
-`n8n import:credentials`, applies the team's workflows through `/api/v1`, forgets the
+`n8n import:credentials`, applies the linked repository's workflows through `/api/v1`, forgets the
 [dispatched executions](#execution-data) n8n no longer keeps and serves; `/readyz`
 answers only from then on. Beside MCP it runs the Task worker of `run` and the loopback
 listener of the Veoveo nodes.
@@ -219,7 +226,7 @@ listener of the Veoveo nodes.
 ### The Key
 
 n8n's data, its tables in schema `n8n`, lives in the runner's database and outlives the
-sandbox: a push that changes `openshell/image/` or `openshell/policy.yaml`, a team's
+sandbox: a push that changes `openshell/image/` or `openshell/policy.yaml`, a linked repository's
 push that changes its `openshell/` files, or a changed factory base, gives the runner a
 new sandbox with an empty disk over the same data. n8n's encryption key therefore lives with that
 data, in the server's table `n8n.instance_key`, the only source of the key: a kept row is
@@ -258,7 +265,7 @@ template.
 | `DB_POSTGRESDB_SSL_ENABLED`, `DB_POSTGRESDB_SSL_CA_FILE`, `DB_POSTGRESDB_SSL_REJECT_UNAUTHORIZED` | `true`, the bundle OpenShell names in `SSL_CERT_FILE`, `true` | n8n verifies PostgreSQL against the platform roots; n8n reads `DB_POSTGRESDB_SSL_CA` from the file its `_FILE` form names. Node reads only `NODE_EXTRA_CA_CERTS`, which OpenShell sets to the sandbox's interception CA alone. The grant's URL has `sslmode=verify-full`; on a test cluster it has `sslmode=disable` and n8n connects without TLS. Any other mode fails the start |
 | `N8N_ENCRYPTION_KEY` | The key in `n8n.instance_key`, beside n8n's data, as [the key](#the-key) describes | n8n encrypts its credentials, which hold only placeholders, so the key protects no real secret |
 | `N8N_BLOCK_ENV_ACCESS_IN_NODE`, `N8N_BLOCK_FILE_ACCESS_TO_N8N_FILES`, `N8N_RESTRICT_FILE_ACCESS_TO` | `true`, `true`, `/sandbox/n8n-files` | Workflows read no environment and no file outside one folder |
-| `NODES_INCLUDE`, `NODES_EXCLUDE` | The node types the runner loads, as [the instance](#the-instance) decides, with the Veoveo nodes; and n8n's command, SSH, Git, local-file and MCP nodes, among them the Microsoft Agent 365 trigger, whose agent calls Microsoft's MCP servers. When the team loads every node type n8n ships, `NODES_INCLUDE` is unset | n8n loads the team's node types and the Veoveo nodes, and never the excluded ones, which neither file can admit. No node n8n ships runs commands, reaches past the policy's rules or speaks MCP. n8n's `mcp-registry` module, which stays on, makes a node type `@n8n/mcp-registry.{server}` on the MCP registry client node for each server of n8n's registry once it has fetched the registry from `api.n8n.io`; it takes that base node from the langchain package directly, and `NODES_EXCLUDE` names no type it makes, so those node types are not excluded |
+| `NODES_INCLUDE`, `NODES_EXCLUDE` | The node types the runner loads, as [the instance](#the-instance) decides, with the Veoveo nodes; and n8n's command, SSH, Git, local-file and MCP nodes, among them the Microsoft Agent 365 trigger, whose agent calls Microsoft's MCP servers. When the workflow repository loads every node type n8n ships, `NODES_INCLUDE` is unset | n8n loads the linked repository's node types and the Veoveo nodes, and never the excluded ones, which neither file can admit. No node n8n ships runs commands, reaches past the policy's rules or speaks MCP. n8n's `mcp-registry` module, which stays on, makes a node type `@n8n/mcp-registry.{server}` on the MCP registry client node for each server of n8n's registry once it has fetched the registry from `api.n8n.io`; it takes that base node from the langchain package directly, and `NODES_EXCLUDE` names no type it makes, so those node types are not excluded |
 | `N8N_CUSTOM_EXTENSIONS` | The checkout's `nodes/n8n-nodes-veoveo` | The Veoveo nodes, which n8n always loads |
 | `VEOVEO_BRIDGE_URL` | The loopback bridge, `http://127.0.0.1:8812/n8n/bridge/calls` | The Veoveo Tool node loads its [tool list](#calls-into-veoveo) from the bridge; each run still names the bridge and its token |
 | `N8N_MCP_MANAGED_BY_ENV`, `N8N_MCP_ACCESS_ENABLED` | `true`, `false` | n8n's own MCP server stays off |
@@ -272,7 +279,7 @@ Computer serves the editor, under its path.
 
 ### The Instance
 
-This repository's `n8n/admitted.toml` states what any team may use; an unknown member is
+This repository's `n8n/admitted.toml` states what any workflow repository may use; an unknown member is
 refused. Each of its two members is `"all"` or a list, and this repository admits all:
 
 ```toml
@@ -280,13 +287,13 @@ nodes = "all"
 credentials = "all"
 ```
 
-`nodes` are the node types a team's workflows may use, beside the Veoveo nodes: `"all"`,
+`nodes` are the node types a linked repository's workflows may use, beside the Veoveo nodes: `"all"`,
 every one n8n ships but the excluded ones, or a list of at least one, which may not name
-an excluded node type. `credentials` are the credential types a team may import:
+an excluded node type. `credentials` are the credential types a workflow repository may import:
 `"all"`, or a list, which is empty when the file names none. A list such as
-`nodes = ["n8n-nodes-base.webhook", "n8n-nodes-base.set"]` narrows what teams may use.
+`nodes = ["n8n-nodes-base.webhook", "n8n-nodes-base.set"]` narrows what workflow repositories may use.
 
-The team's `n8n/instance.toml` declares its instance; an unknown member is refused.
+The linked repository's `n8n/instance.toml` declares its instance; an unknown member is refused.
 
 ```toml
 tenant = "reference"
@@ -299,10 +306,10 @@ data = { server = "https://api.github.com", user = "veoveo" }
 secrets = { accessToken = "GITHUB_TOKEN" }
 ```
 
-`tenant` is the one tenant the runner serves. Without `nodes`, as the team template has
+`tenant` is the one tenant the runner serves. Without `nodes`, as the workflow repository template has
 it, the runner loads every node type `n8n/admitted.toml` admits: with `"all"`, every one
 n8n ships but the excluded ones, so `NODES_INCLUDE` stays unset; with a list, that list.
-A team may narrow it with `nodes`, the node types n8n loads beside the Veoveo nodes, each
+A workflow repository may narrow it with `nodes`, the node types n8n loads beside the Veoveo nodes, each
 one `n8n/admitted.toml` admits, and `nodes = []` for the Veoveo nodes alone; an excluded
 or unadmitted node type fails the start. Each credential, of a type `n8n/admitted.toml`
 admits, which with `"all"` is any type, is imported under its
@@ -318,7 +325,7 @@ variable no attached provider sets fails the start.
 ### Network
 
 The sandbox policy names two programs. n8n's `node` reaches PostgreSQL, the model
-endpoint and each integration host that the team's `openshell/policy.yaml` lists, by
+endpoint and each integration host that the linked repository's `openshell/policy.yaml` lists, by
 exact host, with REST rules where an API states its intent in method and path. The
 installation's base rule for PostgreSQL names only the branch's own build, so this
 repository's policy adds the rule that admits n8n's `node` to the database host. The server's binary
@@ -330,7 +337,7 @@ Veoveo nodes run inside n8n's process and reach the server only on loopback.
 Real credentials are OpenShell providers that the installation attaches to the
 repository's instances; a repository never adds one. n8n holds only placeholders, and
 OpenShell's proxy replaces a placeholder only at the endpoint its provider binds. At
-each start the server imports every credential the team's `n8n/instance.toml` maps with
+each start the server imports every credential the linked repository's `n8n/instance.toml` maps with
 `n8n import:credentials`, whatever its type, with the provider's placeholder in place of
 each secret field; n8n encrypts it on import. A credential type that n8n authorizes
 through OAuth2 holds the placeholder as its access token, with no expiry, and n8n
@@ -365,7 +372,7 @@ no server.
 
 The uses are every permission a workflow can sensibly use, and none that carries the
 `destructive`, `sensitive` or `administer` risk, because a run's token travels in the
-execution's data, which the team's workflow authors can read:
+execution's data, which the linked repository's workflow authors can read:
 
 | Server | Permissions |
 |---|---|
@@ -476,7 +483,7 @@ than n8n's default pruning of 14 days.
 
 ## Workflows From Lore
 
-At each start the server reads the team's `workflows/*.json`, at most 500 files of at most 4 MiB,
+At each start the server reads the linked repository's `workflows/*.json`, at most 500 files of at most 4 MiB,
 each in the form n8n exports a workflow. It sends n8n the members of the public API's
 write shape, `name`, `description`, `nodes`, `connections`, `settings`, `staticData`,
 `pinData` and `nodeGroups`, and leaves out the members n8n sets itself, such as `id`,
@@ -503,20 +510,20 @@ start with n8n's answer, and the server logs each create, update, publish, archi
 replaced version.
 
 Lore owns the source. Only the server writes a runner's n8n, so a version the server
-did not apply comes only from n8n itself; a start applies the team's files over it,
+did not apply comes only from n8n itself; a start applies the linked repository's files over it,
 n8n's workflow history keeps the replaced version, and the server logs it.
 
 ## The Overview App
 
 `ui://n8n/overview` is a self-contained view, with no remote origin, which the runners
-of every link share: the Hub lists it once for the server. It finds the teams the person
+of every link share: the Hub lists it once for the server. It finds the links the person
 reaches among the server's resources the host lists for the view, each runner's
 `n8n://{link}/status`, and reads each link's `status`, `workflows`, `workflow/{name}` and
 `executions?limit=100`, with `executions?status=error&limit=100` for the failures of the
-last 24 hours. A team the person cannot read shows why. For each team it shows its
+last 24 hours. A link the person cannot read shows why. For each link it shows its
 workflows, each with its trigger, whether it is active, its last run, its failures in
 24 hours and its webhooks' public URLs; a list of what needs attention: a last run that
-failed, recent failures, a trigger that is not active, a team that cannot be read; the
+failed, recent failures, a trigger that is not active, a link that cannot be read; the
 recent executions; and, on the person's request:
 
 - **Run**: a form built from the Veoveo Trigger's input schema, top-level fields of
@@ -563,29 +570,29 @@ credential rule names it.
   after n8n refused it. It sets the request's origin to n8n's own, as n8n's push channel
   checks, sends server-sent events for the push channel, and strips n8n's cookies from
   the answers; the Hub already strips the browser's cookies and credentials both ways.
-- **Teams.** It lists the teams the person reaches through the Hub's MCP endpoint of the
-  Computers profile as the owner, with the Computer's `COMPUTER_HUB_REFERENCE`
-  placeholder as its bearer: each `n8n://{link}/status` among the person's resources is
-  a team, which names its repository, its tracked branch and whether the person writes
-  it. `GET /apps/n8n/teams` shows them.
-- **Checkouts.** `GET /apps/n8n/open?repository=&workflow=` finds the team whose status
+- **Linked repositories.** It lists the links the person reaches through the Hub's MCP
+  endpoint of the Computers profile as the owner, with the Computer's
+  `COMPUTER_HUB_REFERENCE` placeholder as its bearer: each `n8n://{link}/status` among
+  the person's resources names its repository, its tracked branch and whether the
+  person writes it. The established endpoint `GET /apps/n8n/repositories` displays the list.
+- **Checkouts.** `GET /apps/n8n/open?repository=&workflow=` finds the workflow repository whose status
   names the repository, clones it with the Computer's Lore at the tracked branch into
-  `$HOME/n8n/{team}` unless that checkout exists, writes back what was saved, applies
+  `$HOME/n8n/{link}` unless that checkout exists, writes back what was saved, applies
   the checkout's `workflows/*.json` and redirects to the workflow in the editor, or to the
-  editor's workflows without one. A team whose runner names no tracked branch is not
+  editor's workflows without one. A workflow repository whose runner names no tracked branch is not
   cloned. The apply is the server's, with each workflow a draft: it is created or updated
-  and never published, so its triggers run only in the team's runner; the team's
-  workflows carry the n8n tag `veoveo:{team}`, and what was applied is recorded in
-  `$HOME/.veoveo/n8n/teams/{team}.json`. Nothing is synced from Lore after the clone:
+  and never published, so its triggers run only in the linked repository's runner; the linked repository's
+  workflows carry the n8n tag `veoveo:{link}`, and the Computer records the applied
+  versions in its private per-link records. Nothing is synced from Lore after the clone:
   the checkout is the person's.
 - **Saving back.** Every five seconds the program reads each applied workflow's
   version from n8n's public API; a version the person saved since is written back to
-  `$HOME/n8n/{team}/workflows/{file}.json` in the server's file form, the public API's
+  `$HOME/n8n/{link}/workflows/{file}.json` in the server's file form, the public API's
   write shape, and recorded, so the next apply keeps it. A new workflow carrying the
-  team's tag gets a new file named after it, unless one by that name exists. Polling
+  linked repository's tag gets a new file named after it, unless one by that name exists. Polling
   the public API is the choice: n8n's external hooks run code inside n8n, which the
   program keeps out of n8n's process. Nothing is committed or pushed: the person, or
-  their agent, commits and pushes with Lore, and the team's runner applies the push.
+  their agent, commits and pushes with Lore, and the linked repository's runner applies the push.
 - **The Computer image.** The root `Dockerfile`'s `computer` target holds what a
   Computer adds for n8n: Node.js, npm and n8n from the fork's image at
   `/usr/local/bin/node`, `/usr/local/lib/node_modules/npm` and
@@ -714,9 +721,9 @@ its owner. The server relies on them as follows.
 | A server declares its public routes in `veoveo_surfaces`; the registration response names the instance's `veoveo_public_base`, and the Hub routes them through OpenShell's service exposure ([SDK registration](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/src/registration/DESIGN.md#surfaces)) | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [installation](https://github.com/VeoveoAI/veoveo-template-installation/blob/main/DESIGN.md) |
 | A branch's top-level Lore links run as runners: the parent's program in `/sandbox/src` over the linked repository's tracked branch at `/sandbox/link`, with the linked repository's network rules and providers, URIs `{slug}://{link}/…`, tools `{slug}__{link}__{tool}`, each runner's own database, and the caller's grant on the linked repository in the forwarded token | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [SDK registration](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/src/registration/DESIGN.md) |
 | The Hub is the installation's MCP Apps host for browsers: `/apps/{slug}/{page}` on the public host opens `ui://{slug}/{page}` for the signed-in person; self-contained apps run in opaque frames inside the Hub's sandbox proxy; a view of a linked server reads `{slug}://{link}/…` and calls `{link}__{tool}`; the host answers a view's `resources/list` with the view's own server's resources the person may read, from which the overview finds the links; and `ui/open-link` opens a program of the person's own Computer under `/computer/apps/` top-level | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [SDK Apps](https://github.com/VeoveoAI/veoveo-hub-sdk/blob/main/crates/veoveo-hub-sdk/src/apps/DESIGN.md) |
-| A person's Computer runs `veoveo-n8n-computer` as its program `n8n`, whose `open?repository=&workflow=` clones the team's repository, applies its workflows and opens one in the editor; the Hub forwards `/computer/c/{computer}/apps/n8n/…` to its port with the person's admission, without their cookies or credentials, and the Computer policy's `hub` rule names its binary | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [installation](https://github.com/VeoveoAI/veoveo-template-installation/blob/main/DESIGN.md) |
+| A person's Computer runs `veoveo-n8n-computer` as its program `n8n`, whose `open?repository=&workflow=` clones the linked repository, applies its workflows and opens one in the editor; the Hub forwards `/computer/c/{computer}/apps/n8n/…` to its port with the person's admission, without their cookies or credentials, and the Computer policy's `hub` rule names its binary | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [installation](https://github.com/VeoveoAI/veoveo-template-installation/blob/main/DESIGN.md) |
 | A runner's start command gives the parent's program the tracked branch's Lore ID as `VEOVEO_TRACKED_BRANCH`, which `n8n://status` names | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md) |
-| A team's repository requests installation provider profiles in `openshell/providers.yaml`; the Hub attaches to its runner those the control plane grants to that repository, with their refresh, and a person connects an account through the Hub | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [installation](https://github.com/VeoveoAI/veoveo-template-installation/blob/main/DESIGN.md) |
+| A linked repository requests installation provider profiles in `openshell/providers.yaml`; the Hub attaches to its runner those the control plane grants to that repository, with their refresh, and a person connects an account through the Hub | [Hub](https://github.com/VeoveoAI/veoveo-hub/blob/main/crates/veoveo-hub/DESIGN.md), [installation](https://github.com/VeoveoAI/veoveo-template-installation/blob/main/DESIGN.md) |
 | A factory instance reaches the model endpoint with a provider the installation attaches | [installation](https://github.com/VeoveoAI/veoveo-template-installation/blob/main/DESIGN.md) |
 | A credential-bound endpoint can bind strictly: OpenShell admits a request there only when its credential carries the bound placeholder | [OpenShell fork](https://github.com/VeoveoAI/OpenShell) |
 
@@ -724,7 +731,7 @@ its owner. The server relies on them as follows.
 
 | Table | Key | Retention |
 |---|---|---|
-| `n8n.applied_workflow` | `(tenant, workflow)` | While the workflow's file exists on the team's tracked branch |
+| `n8n.applied_workflow` | `(tenant, workflow)` | While the workflow's file exists on the linked repository's tracked branch |
 | `n8n.instance_key` | `(tenant)` | For the life of n8n's data in the schema, which the key decrypts |
 | `n8n.run` | `(tenant, task_id)` | While the run's Task runs; the worker deletes it when the Task ends |
 | `n8n.run_execution` | `(tenant, instance_id, execution_id)` | While n8n keeps the execution, 14 days by its default pruning; each start deletes older rows and those of another n8n instance |
@@ -751,7 +758,7 @@ marker in its settings object and does not force a storage-path override.
 | Class | OCSF | Records |
 |---|---|---|
 | `n8n.run` | API Activity (6003) | A run's start and outcome |
-| `n8n.workflow_apply` | API Activity (6003) | Each workflow created, updated or archived from the team's files |
+| `n8n.workflow_apply` | API Activity (6003) | Each workflow created, updated or archived from the linked repository's files |
 | `n8n.bridge_call` | API Activity (6003) | Each call n8n made into another server, admitted or refused |
 | `n8n.webhook_delivery` | HTTP Activity (4002) | Each public delivery and n8n's answer |
 
@@ -764,8 +771,8 @@ that names its class, and no usage is recorded.
 | Path | Holds |
 |---|---|
 | `openshell/image/` | The template's Rust image, `rust:1.100.0-trixie` by digest, with Node.js and n8n copied from the VeoveoAI fork's image, built at its pinned revision with native Debian packaging and Node 26.13.1 into the installation's registry and named by digest. Both are Debian trixie, so `node`, n8n's native modules and the installation's Lore command line link against one glibc |
-| `openshell/run` | Builds the server, then `exec`s it with the team's workflows and instance under `/sandbox/link` and `n8n/admitted.toml`; the Veoveo nodes need no build |
-| `openshell/policy.yaml` | The rule `n8n_database`, which admits n8n's program, `/usr/local/bin/node`, to the PostgreSQL host and port of the installation's base rule. A team's integration hosts are in its own policy |
+| `openshell/run` | Builds the server, then `exec`s it with the linked repository's workflows and instance under `/sandbox/link` and `n8n/admitted.toml`; the Veoveo nodes need no build |
+| `openshell/policy.yaml` | The rule `n8n_database`, which admits n8n's program, `/usr/local/bin/node`, to the PostgreSQL host and port of the installation's base rule. A linked repository's integration hosts are in its own policy |
 
 The n8n fork uses upstream's native Debian app build at
 `docker/images/n8n/Dockerfile.debian`, with its exact image inputs in the fork's
@@ -785,8 +792,8 @@ alone does not update their deployed digest.
 The Hub supplies the deployment, Hub and registration settings as it does for the
 template. The root `Dockerfile`'s check and runtime take n8n from the same image, by the
 build argument `N8N_IMAGE`, whose default names the installation's registry; the runtime
-image is the fork's image with the server beside n8n, and runs it with a team mounted at
-`/sandbox/link` or the paths its flags name. A team's push to its tracked branch restarts
+image is the fork's image with the server beside n8n, and runs it with a workflow repository mounted at
+`/sandbox/link` or the paths its flags name. A linked repository's push to its tracked branch restarts
 its runner, which applies the files; a push of this repository's branch restarts every
 runner of it, and one that changes `openshell/image/` or `openshell/policy.yaml` gives
 them new sandboxes.
@@ -796,11 +803,11 @@ them new sandboxes.
 | Test | Holds |
 |---|---|
 | `src/contract` unit tests | Workflow names, execution IDs and typed addresses |
-| `src/instance`, `src/n8n`, `src/workflows` unit tests | The instance and admitted files' admission and a team's use of only what is admitted, n8n's environment without an editor, n8n's reported version, the generated secrets, the credential import document, the workflow write shape and webhook URLs, and each apply decision |
+| `src/instance`, `src/n8n`, `src/workflows` unit tests | The instance and admitted files' admission and a linked repository's use of only what is admitted, n8n's environment without an editor, n8n's reported version, the generated secrets, the credential import document, the workflow write shape and webhook URLs, and each apply decision |
 | `src/computer` unit tests | The program's flags, n8n's Assistant environment, sandbox paths and ids, and command output as text across reads |
-| `tests/computer.rs` | `veoveo-n8n-computer` against a fake n8n, a fake Hub MCP endpoint, a fake Lore and a fake model provider: `open` clones a team once at its tracked branch, applies tagged drafts and redirects to the workflow; a saved change and a new tagged workflow are written back in the file form; a team without a tracked branch or a repository no team serves opens nothing; `teams` lists them; the editor reaches n8n without the mount as its owner and sets no cookie; the bridge admits only the Computer's token and calls the Hub with the Computer's credential, and lists the tools the Hub lists to the owner by their Hub names to that token alone; the Assistant's MCP endpoint admits only the token in its path and serves only POST, and a real MCP client lists and calls the Hub's tools through it, while a raw `server/discover` with its protocol headers and a cookie reaches the Hub with the Computer's credential instead of the client's and without the cookie, and the Hub's answer comes back; the model endpoint admits only that token and streams the provider's answer to a request it sent with the Computer's model placeholder; the sandbox service admits only that token, keeps a sandbox in a directory of the person's home, runs commands there as the test's user with its own `HOME` and without withheld variables, reads one execution once per `exec_id`, resumes after a `seq`, kills a command at its limit or when deleted, keeps file calls in the sandbox and removes its directory; the start's search call reaches n8n as the owner |
-| `tests/team.rs` | The team template and the tests' team read as `n8n/admitted.toml`, which admits all, admits them, and load every node type n8n ships since they name none; the tests' team's credential types are admitted without being named; a team without its optional files uses what the repository admits, and a listed repository's list; under a listed repository, a team node type or credential type not admitted stops the start with a message naming it; the template's rules name n8n's program by its image path |
-| `tests/workflows.rs` | Against a real n8n on a migrated database: n8n migrates as the server's login, which may not create in the database, and its tables are prefixed and belong to the group role; n8n reports its version; the key is minted and kept, a credential imported; applying the template's webhook example creates and publishes, keeps, updates, replaces a version saved in n8n and archives by file name, records digests and versions, and its production webhook answers; a stale key in n8n's settings file over a fresh schema starts n8n with the database's key; a restart reads n8n's key from the database and reuses the API key; a new sandbox's empty disk starts with the key the database keeps, a new owner password and a newly minted API key; n8n's tables with no key refuse the start; the template's and the tests' team's workflows apply with the Veoveo nodes and, the team naming no node types, every node type n8n ships: its HTTP Request calls with the bearer credential the team imports, whose type the repository admits without naming it, and sends its placeholder, and `hello-run` runs as a Task to its Veoveo Result's output, its execution recorded as the Task caller's |
+| `tests/computer.rs` | `veoveo-n8n-computer` against a fake n8n, a fake Hub MCP endpoint, a fake Lore and a fake model provider: `open` clones a workflow repository once at its tracked branch, applies tagged drafts and redirects to the workflow; a saved change and a new tagged workflow are written back in the file form; a workflow repository without a tracked branch or a repository no link serves opens nothing; the established list endpoint lists them; the editor reaches n8n without the mount as its owner and sets no cookie; the bridge admits only the Computer's token and calls the Hub with the Computer's credential, and lists the tools the Hub lists to the owner by their Hub names to that token alone; the Assistant's MCP endpoint admits only the token in its path and serves only POST, and a real MCP client lists and calls the Hub's tools through it, while a raw `server/discover` with its protocol headers and a cookie reaches the Hub with the Computer's credential instead of the client's and without the cookie, and the Hub's answer comes back; the model endpoint admits only that token and streams the provider's answer to a request it sent with the Computer's model placeholder; the sandbox service admits only that token, keeps a sandbox in a directory of the person's home, runs commands there as the test's user with its own `HOME` and without withheld variables, reads one execution once per `exec_id`, resumes after a `seq`, kills a command at its limit or when deleted, keeps file calls in the sandbox and removes its directory; the start's search call reaches n8n as the owner |
+| `tests/workflow_repositories.rs` | The workflow repository template and the test workflow repository read as `n8n/admitted.toml`, which admits all, admits them, and load every node type n8n ships since they name none; the test workflow repository's credential types are admitted without being named; a workflow repository without its optional files uses what the repository admits, and a listed repository's list; under a listed repository, a workflow repository node type or credential type not admitted stops the start with a message naming it; the template's rules name n8n's program by its image path |
+| `tests/workflows.rs` | Against a real n8n on a migrated database: n8n migrates as the server's login, which may not create in the database, and its tables are prefixed and belong to the group role; n8n reports its version; the key is minted and kept, a credential imported; applying the template's webhook example creates and publishes, keeps, updates, replaces a version saved in n8n and archives by file name, records digests and versions, and its production webhook answers; a stale key in n8n's settings file over a fresh schema starts n8n with the database's key; a restart reads n8n's key from the database and reuses the API key; a new sandbox's empty disk starts with the key the database keeps, a new owner password and a newly minted API key; n8n's tables with no key refuse the start; the template's and the test workflow repository's workflows apply with the Veoveo nodes and, the workflow repository naming no node types, every node type n8n ships: its HTTP Request calls with the bearer credential the workflow repository imports, whose type the repository admits without naming it, and sends its placeholder, and `hello-run` runs as a Task to its Veoveo Result's output, its execution recorded as the Task caller's |
 | `tests/runs.rs` | Through the SDK's in-process mesh and a fake n8n: a run completes from its Veoveo Result, its execution recorded as its Task caller's, fails and is stopped from n8n's execution through the status check, is cancelled by its caller, which stops the execution, and a restarted worker keeps waiting on the recorded execution; a run's job names its n8n instance, so a new n8n's execution numbers never meet an earlier one's |
 | `tests/bridge.rs` | The bridge lists the servers and permissions it may call to any caller on loopback; it calls tools and reads resources only of those servers and only with a running run's token, for the run's caller through the mesh's exchange of the run's Task, waiting as long as the call asks; a caller without the provider's permission gets the Hub's refusal |
 | `tests/containment.rs` | n8n listens on loopback only, reads no environment or outside file, loads no excluded node, and a credential-bound endpoint refuses a value that is not its placeholder |

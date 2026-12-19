@@ -22,11 +22,11 @@ pub enum N8nScope {
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Vocabulary)]
 pub enum N8nPermission {
-    /// Read the team's workflows, their executions and the server's documents.
+    /// Read the linked repository's workflows, their executions and the server's documents.
     #[vocabulary(rename = "n8n.workflows.read")]
     WorkflowsRead,
-    /// Run a workflow: it acts on outside services with its team's credentials, which the
-    /// team's providers supply to its runner.
+    /// Run a workflow: it acts on outside services with its linked repository's credentials, which the
+    /// linked repository's providers supply to its runner.
     #[vocabulary(rename = "n8n.workflows.run")]
     WorkflowsRun,
     /// Retry or stop an execution.
@@ -57,8 +57,8 @@ impl PermissionDefinition for N8nPermission {
     }
 
     /// No permission carries a risk while the platform is in early access, so a role that
-    /// accepts no risk, such as `member`, runs a team's workflows when it grants the
-    /// permission and its holder has a grant on the team's repository. Running is to be
+    /// accepts no risk, such as `member`, runs a linked repository's workflows when it grants the
+    /// permission and its holder has a grant on the linked repository. Running is to be
     /// locked down later.
     fn risks(self) -> &'static [Risk] {
         match self {

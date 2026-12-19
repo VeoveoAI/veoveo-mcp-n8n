@@ -1,8 +1,8 @@
-//! A team's `n8n/instance.toml`, from the linked repository: the one tenant the runner
+//! A linked repository's `n8n/instance.toml`, from the linked repository: the one tenant the runner
 //! serves, the node types its workflows use and the credentials it imports, each secret
 //! field naming the provider environment variable whose placeholder fills it. The
-//! parent's `n8n/admitted.toml` admits the node and credential types any team may use:
-//! `"all"`, every one n8n ships but the always-excluded nodes, or a list. A team that
+//! parent's `n8n/admitted.toml` admits the node and credential types any workflow repository may use:
+//! `"all"`, every one n8n ships but the always-excluded nodes, or a list. A workflow repository that
 //! names no node types uses every one the parent admits. Neither file ever holds a
 //! credential value.
 use std::{collections::BTreeMap, fmt, path::Path};
@@ -57,11 +57,11 @@ pub enum InstanceError {
     #[error("credential {credential} names no secret field")]
     NoSecret { credential: CredentialId },
     #[error(
-        "the team's n8n/instance.toml uses the node type {0}, which the n8n repository's n8n/admitted.toml does not admit: ask its owners to admit it, or stop using it"
+        "the linked repository's n8n/instance.toml uses the node type {0}, which the n8n repository's n8n/admitted.toml does not admit: ask its owners to admit it, or stop using it"
     )]
     NodeNotAdmitted(NodeType),
     #[error(
-        "the team's credential {credential} is of type {credential_type}, which the n8n repository's n8n/admitted.toml does not admit: ask its owners to admit it, or remove the credential"
+        "the linked repository's credential {credential} is of type {credential_type}, which the n8n repository's n8n/admitted.toml does not admit: ask its owners to admit it, or remove the credential"
     )]
     CredentialNotAdmitted {
         credential: CredentialId,
@@ -109,15 +109,15 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Admits<T> {
     }
 }
 
-/// What the parent's `n8n/admitted.toml` admits: the node and credential types any team's
+/// What the parent's `n8n/admitted.toml` admits: the node and credential types any linked repository's
 /// instance may use, beside the Veoveo nodes, which every instance loads. `"all"` admits
 /// every node type n8n ships but [`EXCLUDED_NODES`], or every credential type.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Admitted {
-    /// The node types a team's workflows may use.
+    /// The node types a linked repository's workflows may use.
     pub nodes: Admits<NodeType>,
-    /// The credential types a team may import; none when the file names none.
+    /// The credential types a workflow repository may import; none when the file names none.
     #[serde(default)]
     pub credentials: Admits<CredentialType>,
 }
@@ -171,8 +171,8 @@ fn located(error: InstanceError, path: &Path) -> InstanceError {
 pub struct Instance {
     /// The one tenant the runner serves; a caller of another tenant is refused.
     pub tenant: TenantId,
-    /// The node types the team's workflows use, beside the Veoveo nodes; n8n loads no
-    /// other. Without `nodes` the team uses every node type the parent admits; `[]` is the
+    /// The node types the linked repository's workflows use, beside the Veoveo nodes; n8n loads no
+    /// other. Without `nodes` the linked repository uses every node type the parent admits; `[]` is the
     /// Veoveo nodes alone.
     #[serde(default)]
     pub nodes: Option<Vec<NodeType>>,
@@ -182,7 +182,7 @@ pub struct Instance {
 }
 
 impl Instance {
-    /// The team's instance at `path`, which may use only what `admitted` admits.
+    /// The linked repository's instance at `path`, which may use only what `admitted` admits.
     pub fn load(path: &Path, admitted: &Admitted) -> Result<Self, InstanceError> {
         let text = read(path)?;
         let instance = Self::parse(&text).map_err(|error| located(error, path))?;
@@ -213,7 +213,7 @@ impl Instance {
         Ok(())
     }
 
-    /// The node types n8n loads beside the Veoveo nodes: the team's own, or, when it names
+    /// The node types n8n loads beside the Veoveo nodes: the linked repository's own, or, when it names
     /// none, the parent's list; `None` when that is every node type n8n ships but the
     /// excluded ones.
     pub fn node_types(&self, admitted: &Admitted) -> Option<Vec<NodeType>> {
@@ -489,7 +489,7 @@ mod tests {
         let (field, variable) = slack.secrets.iter().next().unwrap();
         assert_eq!(field.keys(), ["oauthTokenData", "access_token"]);
         assert_eq!(variable.as_str(), "SLACK_ACCESS_TOKEN");
-        // A team that names no node type uses what the parent admits; `[]` is the Veoveo
+        // A workflow repository that names no node type uses what the parent admits; `[]` is the Veoveo
         // nodes alone.
         let open = Instance::parse("tenant = \"reference\"").unwrap();
         assert!(open.nodes.is_none());
@@ -511,11 +511,11 @@ mod tests {
         )
         .unwrap();
         bearer.admitted_by(&all).unwrap();
-        // A team without `nodes` loads every node type n8n ships but the excluded ones; a
-        // team that names some loads those.
+        // A workflow repository without `nodes` loads every node type n8n ships but the excluded ones; a
+        // workflow repository that names some loads those.
         assert_eq!(bearer.node_types(&all), None);
         assert_eq!(instance.node_types(&all).map(|nodes| nodes.len()), Some(3));
-        // Under a listed parent, a team without `nodes` loads the parent's list.
+        // Under a listed parent, a workflow repository without `nodes` loads the parent's list.
         let listed = Admitted::parse("nodes = [\"n8n-nodes-base.set\"]").unwrap();
         assert_eq!(
             bearer.node_types(&listed),
@@ -523,7 +523,7 @@ mod tests {
         );
         // A file that names no credentials admits none.
         assert!(bearer.admitted_by(&listed).is_err());
-        // The always-excluded nodes stay out of a team, whatever the parent admits.
+        // The always-excluded nodes stay out of a workflow repository, whatever the parent admits.
         assert!(
             Instance::parse("tenant = \"reference\"\nnodes = [\"n8n-nodes-base.ssh\"]")
                 .unwrap_err()
@@ -545,7 +545,7 @@ mod tests {
     }
 
     #[test]
-    fn a_team_uses_only_what_the_parent_admits() {
+    fn a_workflow_repository_uses_only_what_the_parent_admits() {
         let admitted = Admitted::parse(
             "nodes = [\"n8n-nodes-base.webhook\", \"n8n-nodes-base.set\", \"@n8n/n8n-nodes-langchain.agent\"]\ncredentials = [\"githubApi\", \"slackOAuth2Api\"]",
         )
